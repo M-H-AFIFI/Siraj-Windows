@@ -25,15 +25,23 @@ public sealed class QuranDatabase : IDisposable
     public QuranDatabase(string path)
     {
         if (!File.Exists(path)) throw new FileNotFoundException("Quran database file not found.", path);
-        EnsureSqliteInitialized();
-        _db = new SqliteConnection(new SqliteConnectionStringBuilder
+        // Open winsqlite3 on the thread pool so its unpackaged WinRT probe never raises a stowed exception on the XAML UI thread.
+        _db = Task.Run(() =>
         {
-            DataSource = path,
-            Mode = SqliteOpenMode.ReadOnly,
-            Cache = SqliteCacheMode.Private,
-            Pooling = false,
-        }.ToString());
-        _db.Open();
+            EnsureSqliteInitialized();
+            var conn = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Mode = SqliteOpenMode.ReadOnly,
+                Cache = SqliteCacheMode.Private,
+                Pooling = false,
+            }.ToString());
+            conn.Open();
+            using var warm = conn.CreateCommand();
+            warm.CommandText = "PRAGMA schema_version;";
+            _ = warm.ExecuteScalar();
+            return conn;
+        }).GetAwaiter().GetResult();
     }
 
     private SqliteCommand Command(string sql, params (string Name, object Value)[] args)

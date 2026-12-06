@@ -45,7 +45,7 @@ internal sealed class MushafVerseView : UserControl
         {
             if (_surah == value) return;
             _surah = value;
-            Refresh();
+            if (IsLoaded) Refresh();
         }
     }
 
@@ -56,7 +56,7 @@ internal sealed class MushafVerseView : UserControl
         {
             if (_ayah == value) return;
             _ayah = value;
-            Refresh();
+            if (IsLoaded) Refresh();
         }
     }
 
@@ -111,7 +111,11 @@ internal sealed class MushafVerseView : UserControl
         _host.Children.Add(_fallbackBlock);
         Content = _host;
 
-        SizeChanged += (_, _) => UpdateLayoutFromWidth();
+        SizeChanged += (_, e) =>
+        {
+            if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5)
+                UpdateLayoutFromWidth(e.NewSize.Width);
+        };
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -167,55 +171,84 @@ internal sealed class MushafVerseView : UserControl
         }
 
         string edition = MushafEditions.Resolve(App.Settings.Current.MushafEdition);
+        int s = _surah;
+        int a = _ayah;
         if (!MushafEditions.IsPageFontEdition(edition))
         {
             _verse = null;
             ShowFallback(edition);
+            if (string.IsNullOrWhiteSpace(_fallbackText))
+                LoadFallbackFromDbAsync(gen, edition, s, a);
             return;
         }
 
         bool isDark = App.Theme.IsDark;
         var inkColor = ThemeService.ToColor(App.Theme.Scheme.OnSurface);
         uint inkArgb = ((uint)inkColor.A << 24) | ((uint)inkColor.R << 16) | ((uint)inkColor.G << 8) | inkColor.B;
-        int s = _surah;
-        int a = _ayah;
 
-        _ = Task.Run(() => TryLoadVerseGlyphs(edition, s, a, isDark, inkArgb))
+        _ = Task.Run(() =>
+            {
+                var glyphs = TryLoadVerseGlyphs(edition, s, a, isDark, inkArgb);
+                string? dbFallback = glyphs == null && string.IsNullOrWhiteSpace(_fallbackText)
+                    ? TryReadUthmaniText(s, a)
+                    : null;
+                return (glyphs, dbFallback);
+            })
             .ContinueWith(t =>
             {
                 App.Dispatcher.TryEnqueue(() =>
                 {
                     if (gen != _loadGeneration || !IsLoaded) return;
-                    if (t.Status == TaskStatus.RanToCompletion && t.Result is { } loaded)
+                    if (t.Status == TaskStatus.RanToCompletion && t.Result.glyphs is { } loaded)
                     {
                         _verse = loaded;
                         AutomationProperties.SetName(this, loaded.SpokenText);
-                        EnsureCanvas();
+                        double initialHeight = MeasureVerseHeight(ActualWidth);
+                        EnsureCanvas(initialHeight);
                         _fallbackBlock.Visibility = Visibility.Collapsed;
-                        UpdateLayoutFromWidth();
+                        _canvas?.Invalidate();
                     }
                     else
                     {
                         _verse = null;
+                        if (t.Status == TaskStatus.RanToCompletion && !string.IsNullOrWhiteSpace(t.Result.dbFallback))
+                            _fallbackText = t.Result.dbFallback;
                         ShowFallback(edition);
                     }
                 });
             }, TaskScheduler.Default);
     }
 
+    private void LoadFallbackFromDbAsync(int gen, string edition, int surah, int ayah)
+    {
+        _ = Task.Run(() => TryReadUthmaniText(surah, ayah))
+            .ContinueWith(t =>
+            {
+                if (t.Status != TaskStatus.RanToCompletion || string.IsNullOrWhiteSpace(t.Result)) return;
+                App.Dispatcher.TryEnqueue(() =>
+                {
+                    if (gen != _loadGeneration || !IsLoaded || _verse != null) return;
+                    _fallbackText = t.Result;
+                    ShowFallback(edition);
+                });
+            }, TaskScheduler.Default);
+    }
+
+    private static string? TryReadUthmaniText(int surah, int ayah)
+    {
+        try
+        {
+            return App.Quran.Database.Ayah(surah, ayah).TextUthmani;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private void ApplyFallbackText()
     {
         string text = _fallbackText ?? "";
-        if (string.IsNullOrWhiteSpace(text) && _surah > 0 && _ayah > 0 && App.Quran.Status == QuranService.State.Ready)
-        {
-            try
-            {
-                text = App.Quran.Database.Ayah(_surah, _ayah).TextUthmani;
-            }
-            catch
-            {
-            }
-        }
         _fallbackBlock.Text = text;
         _fallbackBlock.FontSize = _glyphFontSize;
         _fallbackBlock.LineHeight = _glyphFontSize * 1.85;
@@ -234,15 +267,19 @@ internal sealed class MushafVerseView : UserControl
             _canvas.Visibility = Visibility.Collapsed;
     }
 
-    private void EnsureCanvas()
+    private void EnsureCanvas(double initialHeight)
     {
+        double safeHeight = double.IsFinite(initialHeight) && initialHeight >= 28 ? initialHeight : 36;
         if (_canvas != null)
         {
+            if (double.IsNaN(_canvas.Height) || Math.Abs(_canvas.Height - safeHeight) > 0.5)
+                _canvas.Height = safeHeight;
             _canvas.Visibility = Visibility.Visible;
             return;
         }
         _canvas = new CanvasControl
         {
+            Height = safeHeight,
             ClearColor = Microsoft.UI.Colors.Transparent,
             FlowDirection = FlowDirection.LeftToRight,
         };
@@ -259,12 +296,12 @@ internal sealed class MushafVerseView : UserControl
         _canvas = null;
     }
 
-    private void UpdateLayoutFromWidth()
+    private double MeasureVerseHeight(double widthHint)
     {
-        if (_verse == null || _canvas == null) return;
+        if (_verse == null) return 36;
         float textPx = (float)(_glyphFontSize * PageFontScale);
-        float avail = (float)ActualWidth;
-        if (avail < 20)
+        float avail = (float)widthHint;
+        if (!float.IsFinite(avail) || avail < 20)
             avail = Math.Max(220f, _verse.Words.Sum(w => w.EmWidth * textPx));
 
         var lines = new List<IReadOnlyList<VerseWord>>();
@@ -286,8 +323,14 @@ internal sealed class MushafVerseView : UserControl
 
         _wrappedLines = lines;
         _lineHeight = (_verse.Ascent + _verse.Descent) * textPx * LinePitch;
-        double totalHeight = Math.Max(28, Math.Ceiling(lines.Count * _lineHeight));
-        if (Math.Abs(_canvas.Height - totalHeight) > 0.5)
+        return Math.Clamp(Math.Ceiling(lines.Count * _lineHeight), 28, 4096);
+    }
+
+    private void UpdateLayoutFromWidth(double? widthOverride = null)
+    {
+        if (_verse == null || _canvas == null) return;
+        double totalHeight = MeasureVerseHeight(widthOverride ?? ActualWidth);
+        if (double.IsNaN(_canvas.Height) || Math.Abs(_canvas.Height - totalHeight) > 0.5)
             _canvas.Height = totalHeight;
         _canvas.Invalidate();
     }

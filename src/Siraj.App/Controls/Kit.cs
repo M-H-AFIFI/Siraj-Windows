@@ -601,6 +601,14 @@ internal static class Kit
     public static void Pulse(UIElement element, float to = 1.04f)
     {
         if (!Motion) return;
+        if (element.ScaleTransition != null)
+        {
+            if (element is FrameworkElement f)
+                element.CenterPoint = new Vector3((float)f.ActualWidth / 2, (float)f.ActualHeight / 2, 0);
+            element.Scale = new Vector3(to, to, 1);
+            App.Dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => element.Scale = Vector3.One);
+            return;
+        }
         var visual = ElementCompositionPreview.GetElementVisual(element);
         var compositor = visual.Compositor;
         if (element is FrameworkElement fe)

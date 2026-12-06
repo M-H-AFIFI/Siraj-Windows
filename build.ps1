@@ -54,7 +54,7 @@ foreach ($a in $archs) {
 }
 
 $installerDir = "out/installer"
-$exes = Get-ChildItem $installerDir -Filter "SirajSetup-*.exe" | Sort-Object Name
+$exes = Get-ChildItem $installerDir -Filter "SirajSetup-$version-*.exe" | Sort-Object Name
 $hashes = @{}
 $checksumLines = foreach ($exe in $exes) {
     $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
