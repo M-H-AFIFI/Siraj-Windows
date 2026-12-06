@@ -17,7 +17,7 @@ public sealed record ListenTrack(string Id, string Title, string Subtitle, Uri U
 internal sealed class MediaHubService : IDisposable
 {
     private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(15) };
-    private static readonly HttpClient DownloadHttp = new() { Timeout = TimeSpan.FromMinutes(2) };
+    private static readonly HttpClient DownloadHttp = new() { Timeout = TimeSpan.FromMinutes(10) };
 
     private readonly DispatcherQueue _ui;
     private readonly MediaPlayer _player = new();
@@ -29,6 +29,11 @@ internal sealed class MediaHubService : IDisposable
     private bool _sleepEndOfTrack;
     private CancellationTokenSource? _radioCts;
     private CancellationTokenSource? _ambientCts;
+    private readonly object _dlGate = new();
+    private readonly Dictionary<string, HashSet<int>> _downloadedSurahs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<int>> _downloadedRare = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (CancellationTokenSource Cts, double Progress)> _activeDownloads = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (CancellationTokenSource Cts, int Done, int Total)> _batchDownloads = new(StringComparer.Ordinal);
     private bool _disposed;
 
     public MediaKind Kind { get; private set; } = MediaKind.None;
@@ -64,12 +69,19 @@ internal sealed class MediaHubService : IDisposable
 
     public string? ActiveAmbientId { get; private set; }
     public bool AmbientLoading { get; private set; }
+    public bool IsAmbientPlaying { get; private set; }
+    public string? AmbientError { get; private set; }
     public double AmbientVolume { get; private set; } = 0.35;
 
     public bool HasMedia => Kind != MediaKind.None && (CurrentTrack != null || CurrentStation != null);
+    public bool HasAmbient => ActiveAmbientId != null;
+    public bool HasAnyAudio => HasMedia || HasAmbient;
+    public bool IsAnyPlaying => HasMedia ? IsPlaying : IsAmbientPlaying;
+    public bool IsCurrentTrackOffline => CurrentTrack is { } tr && ResolveLocalTrackPath(tr) != null;
 
     public event Action? Changed;
     public event Action? PositionTick;
+    public event Action? DownloadsChanged;
 
     public MediaHubService(DispatcherQueue ui)
     {
@@ -78,6 +90,17 @@ internal sealed class MediaHubService : IDisposable
         _ambientPlayer.Volume = AppPaths.Muted ? 0 : AmbientVolume;
         _player.Volume = AppPaths.Muted ? 0 : 1.0;
         _player.PlaybackSession.PlaybackStateChanged += (_, _) => _ui.TryEnqueue(SyncPlaybackState);
+        _ambientPlayer.PlaybackSession.PlaybackStateChanged += (_, _) => _ui.TryEnqueue(SyncAmbientState);
+        _ambientPlayer.MediaFailed += (_, e) => _ui.TryEnqueue(() =>
+        {
+            if (_disposed) return;
+            Log.Error($"ambient media failed: {e.Error} {e.ErrorMessage}");
+            IsAmbientPlaying = false;
+            AmbientLoading = false;
+            AmbientError = e.ErrorMessage;
+            UpdateTickTimer();
+            Changed?.Invoke();
+        });
         _player.MediaEnded += (_, _) => _ui.TryEnqueue(OnEnded);
         _player.MediaFailed += (_, e) => _ui.TryEnqueue(() =>
         {
@@ -124,7 +147,7 @@ internal sealed class MediaHubService : IDisposable
             _tick.Stop();
             return;
         }
-        bool need = IsPlaying || HasSleepTimer;
+        bool need = IsPlaying || IsAmbientPlaying || HasSleepTimer;
         if (need && !_tick.IsRunning) _tick.Start();
         else if (!need && _tick.IsRunning) _tick.Stop();
     }
@@ -152,11 +175,19 @@ internal sealed class MediaHubService : IDisposable
         if (IsPlaying) Error = null;
         if (ActiveAmbientId != null)
         {
-            if (IsPlaying && _ambientPlayer.PlaybackSession.PlaybackState != MediaPlaybackState.Playing)
+            if (IsPlaying && _ambientPlayer.PlaybackSession.PlaybackState != MediaPlaybackState.Playing && _ambientPlayer.Source != null)
                 _ambientPlayer.Play();
             else if (!IsPlaying && _ambientPlayer.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
                 _ambientPlayer.Pause();
         }
+        UpdateTickTimer();
+        Changed?.Invoke();
+    }
+
+    private void SyncAmbientState()
+    {
+        if (_disposed) return;
+        IsAmbientPlaying = ActiveAmbientId != null && _ambientPlayer.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
         UpdateTickTimer();
         Changed?.Invoke();
     }
@@ -316,10 +347,13 @@ internal sealed class MediaHubService : IDisposable
         Error = null;
         try
         {
-            _player.Source = MediaSource.CreateFromUri(track.Url);
+            var localPath = ResolveLocalTrackPath(track);
+            var sourceUri = localPath != null ? new Uri(localPath) : track.Url;
+            _player.Source = MediaSource.CreateFromUri(sourceUri);
             _player.PlaybackSession.PlaybackRate = Speed;
             _player.Volume = AppPaths.Muted ? 0 : 1.0;
             _player.Play();
+            if (localPath != null) IsBuffering = false;
             if (track.ReciterId != null && track.SurahNumber is { } s)
                 App.Settings.Update(st => st with { LastListenReciterId = track.ReciterId, LastListenSurah = s });
             UpdateSmtc(track.Title, track.Subtitle);
@@ -349,12 +383,38 @@ internal sealed class MediaHubService : IDisposable
 
     public void TogglePlayPause()
     {
-        if (!HasMedia) return;
-        if (IsPlaying) Pause();
-        else
+        if (HasMedia)
         {
-            App.QuranPlayer.Stop();
-            _player.Play();
+            if (IsPlaying) Pause();
+            else
+            {
+                App.QuranPlayer.Stop();
+                _player.Play();
+            }
+            return;
+        }
+        if (HasAmbient)
+        {
+            if (IsAmbientPlaying)
+            {
+                _ambientPlayer.Pause();
+                IsAmbientPlaying = false;
+            }
+            else if (_ambientPlayer.Source != null)
+            {
+                _ambientPlayer.Volume = AppPaths.Muted ? 0 : AmbientVolume;
+                _ambientPlayer.Play();
+                IsAmbientPlaying = true;
+            }
+            else if (ActiveAmbientId is { } id)
+            {
+                var target = id;
+                ActiveAmbientId = null;
+                SetAmbient(target);
+                return;
+            }
+            UpdateTickTimer();
+            Changed?.Invoke();
         }
     }
 
@@ -364,6 +424,7 @@ internal sealed class MediaHubService : IDisposable
         _player.Pause();
         if (_ambientPlayer.PlaybackSession.PlaybackState == MediaPlaybackState.Playing) _ambientPlayer.Pause();
         IsPlaying = false;
+        IsAmbientPlaying = false;
         UpdateTickTimer();
         Changed?.Invoke();
     }
@@ -372,9 +433,9 @@ internal sealed class MediaHubService : IDisposable
     {
         if (_disposed) return;
         CancelRadioPending();
+        bool hadMedia = HasMedia;
         _player.Pause();
         _player.Source = null;
-        _ambientPlayer.Pause();
         Kind = MediaKind.None;
         CurrentStation = null;
         _queue.Clear();
@@ -382,6 +443,22 @@ internal sealed class MediaHubService : IDisposable
         IsPlaying = false;
         IsBuffering = false;
         Error = null;
+        if (!hadMedia)
+        {
+            CancelAmbientPending();
+            _ambientPlayer.Pause();
+            _ambientPlayer.Source = null;
+            ActiveAmbientId = null;
+            AmbientLoading = false;
+            IsAmbientPlaying = false;
+            AmbientError = null;
+            App.Settings.Update(s => s with { AmbientSound = null });
+        }
+        else
+        {
+            _ambientPlayer.Pause();
+            IsAmbientPlaying = false;
+        }
         _sleepAt = null;
         _sleepEndOfTrack = false;
         UpdateTickTimer();
@@ -472,9 +549,12 @@ internal sealed class MediaHubService : IDisposable
         {
             ActiveAmbientId = null;
             AmbientLoading = false;
+            IsAmbientPlaying = false;
+            AmbientError = null;
             _ambientPlayer.Pause();
             _ambientPlayer.Source = null;
             App.Settings.Update(s => s with { AmbientSound = null });
+            UpdateTickTimer();
             Changed?.Invoke();
             return;
         }
@@ -486,6 +566,7 @@ internal sealed class MediaHubService : IDisposable
 
         ActiveAmbientId = soundId;
         AmbientLoading = true;
+        AmbientError = null;
         App.Settings.Update(s => s with { AmbientSound = soundId });
         Changed?.Invoke();
 
@@ -513,9 +594,15 @@ internal sealed class MediaHubService : IDisposable
             {
                 if (_disposed || ct.IsCancellationRequested || ActiveAmbientId != soundId) return;
                 AmbientLoading = false;
+                AmbientError = null;
                 _ambientPlayer.Source = MediaSource.CreateFromUri(new Uri(local));
                 _ambientPlayer.Volume = AppPaths.Muted ? 0 : AmbientVolume;
-                if (IsPlaying || !HasMedia) _ambientPlayer.Play();
+                if (IsPlaying || !HasMedia)
+                {
+                    _ambientPlayer.Play();
+                    IsAmbientPlaying = true;
+                }
+                UpdateTickTimer();
                 Changed?.Invoke();
             });
         }
@@ -531,7 +618,9 @@ internal sealed class MediaHubService : IDisposable
             {
                 if (_disposed || ActiveAmbientId != soundId) return;
                 AmbientLoading = false;
+                IsAmbientPlaying = false;
                 ActiveAmbientId = null;
+                AmbientError = Loc.Current["win_ambient_failed"];
                 Changed?.Invoke();
             });
         }
@@ -542,6 +631,325 @@ internal sealed class MediaHubService : IDisposable
         AmbientVolume = Math.Clamp(volume, 0.05, 1.0);
         _ambientPlayer.Volume = AppPaths.Muted ? 0 : AmbientVolume;
         App.Settings.Update(s => s with { AmbientVolume = AmbientVolume });
+    }
+
+    private static string SafeDirName(string id)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var chars = id.Select(c => invalid.Contains(c) ? '_' : c).ToArray();
+        return new string(chars);
+    }
+
+    private static string ReciterDir(string reciterId) =>
+        Path.Combine(AppPaths.Data, "listen", SafeDirName(reciterId));
+
+    private static string SurahFilePath(string reciterId, int surah) =>
+        Path.Combine(ReciterDir(reciterId), $"{surah:000}.mp3");
+
+    private static string RareDir(string collectionId) =>
+        Path.Combine(AppPaths.Data, "listen", "rare", SafeDirName(collectionId));
+
+    private static string RareFilePath(string collectionId, int trackIndex) =>
+        Path.Combine(RareDir(collectionId), $"{trackIndex:000}.mp3");
+
+    public static string SurahDownloadKey(string reciterId, int surah) => $"{reciterId}:{surah}";
+    public static string RareDownloadKey(string collectionId, int trackIndex) => $"rare:{collectionId}:{trackIndex}";
+
+    private HashSet<int> EnsureSurahIndexLocked(string reciterId)
+    {
+        if (_downloadedSurahs.TryGetValue(reciterId, out var set)) return set;
+        set = [];
+        var dir = ReciterDir(reciterId);
+        if (Directory.Exists(dir))
+        {
+            foreach (var file in Directory.EnumerateFiles(dir, "*.mp3"))
+            {
+                var stem = Path.GetFileNameWithoutExtension(file);
+                if (int.TryParse(stem, out int num) && num is >= 1 and <= 114)
+                    set.Add(num);
+            }
+        }
+        _downloadedSurahs[reciterId] = set;
+        return set;
+    }
+
+    private HashSet<int> EnsureRareIndexLocked(string collectionId)
+    {
+        if (_downloadedRare.TryGetValue(collectionId, out var set)) return set;
+        set = [];
+        var dir = RareDir(collectionId);
+        if (Directory.Exists(dir))
+        {
+            foreach (var file in Directory.EnumerateFiles(dir, "*.mp3"))
+            {
+                var stem = Path.GetFileNameWithoutExtension(file);
+                if (int.TryParse(stem, out int idx) && idx >= 0)
+                    set.Add(idx);
+            }
+        }
+        _downloadedRare[collectionId] = set;
+        return set;
+    }
+
+    private string? ResolveLocalTrackPath(ListenTrack track)
+    {
+        if (track.ReciterId != null && track.SurahNumber is { } s)
+        {
+            var path = SurahFilePath(track.ReciterId, s);
+            return File.Exists(path) ? path : null;
+        }
+        int colon = track.Id.IndexOf(':');
+        if (colon > 0 && int.TryParse(track.Id[(colon + 1)..], out int idx))
+        {
+            var colId = track.Id[..colon];
+            var path = RareFilePath(colId, idx);
+            return File.Exists(path) ? path : null;
+        }
+        return null;
+    }
+
+    public bool IsSurahDownloaded(string reciterId, int surah)
+    {
+        lock (_dlGate) return EnsureSurahIndexLocked(reciterId).Contains(surah);
+    }
+
+    public int DownloadedSurahCount(string reciterId)
+    {
+        lock (_dlGate) return EnsureSurahIndexLocked(reciterId).Count;
+    }
+
+    public bool IsRareDownloaded(string collectionId, int trackIndex)
+    {
+        lock (_dlGate) return EnsureRareIndexLocked(collectionId).Contains(trackIndex);
+    }
+
+    public bool IsDownloading(string key)
+    {
+        lock (_dlGate) return _activeDownloads.ContainsKey(key);
+    }
+
+    public double DownloadProgressOf(string key)
+    {
+        lock (_dlGate) return _activeDownloads.TryGetValue(key, out var item) ? item.Progress : -1;
+    }
+
+    public bool IsBatchDownloading(string reciterId)
+    {
+        lock (_dlGate) return _batchDownloads.ContainsKey(reciterId);
+    }
+
+    public (int Done, int Total)? BatchProgressOf(string reciterId)
+    {
+        lock (_dlGate) return _batchDownloads.TryGetValue(reciterId, out var b) ? (b.Done, b.Total) : null;
+    }
+
+    private void NotifyDownloadsChanged()
+    {
+        if (_disposed) return;
+        _ui.TryEnqueue(() =>
+        {
+            if (!_disposed) DownloadsChanged?.Invoke();
+        });
+    }
+
+    public Task<bool> DownloadSurahAsync(Reciter reciter, int surah)
+    {
+        var key = SurahDownloadKey(reciter.Id, surah);
+        return DownloadFileAsync(key, Reciters.SurahUrl(reciter, surah), SurahFilePath(reciter.Id, surah), () =>
+        {
+            lock (_dlGate) EnsureSurahIndexLocked(reciter.Id).Add(surah);
+        });
+    }
+
+    public Task<bool> DownloadRareTrackAsync(RareCollection collection, int trackIndex)
+    {
+        if (trackIndex < 0 || trackIndex >= collection.Tracks.Count) return Task.FromResult(false);
+        var key = RareDownloadKey(collection.Id, trackIndex);
+        return DownloadFileAsync(key, collection.Tracks[trackIndex].Url, RareFilePath(collection.Id, trackIndex), () =>
+        {
+            lock (_dlGate) EnsureRareIndexLocked(collection.Id).Add(trackIndex);
+        });
+    }
+
+    private async Task<bool> DownloadFileAsync(string key, Uri url, string destination, Action onComplete, CancellationToken externalCt = default)
+    {
+        if (_disposed) return false;
+        if (File.Exists(destination))
+        {
+            onComplete();
+            NotifyDownloadsChanged();
+            return true;
+        }
+        CancellationTokenSource cts;
+        lock (_dlGate)
+        {
+            if (_activeDownloads.ContainsKey(key)) return false;
+            cts = externalCt.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(externalCt) : new CancellationTokenSource();
+            _activeDownloads[key] = (cts, 0);
+        }
+        NotifyDownloadsChanged();
+
+        string? tmp = null;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            tmp = destination + ".tmp";
+            using var resp = await DownloadHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            resp.EnsureSuccessStatusCode();
+            long total = resp.Content.Headers.ContentLength ?? -1;
+            long received = 0;
+            long lastNotify = Environment.TickCount64;
+
+            await using (var src = await resp.Content.ReadAsStreamAsync(cts.Token))
+            await using (var dst = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 32768, useAsync: true))
+            {
+                var buffer = new byte[32768];
+                int read;
+                while ((read = await src.ReadAsync(buffer, cts.Token)) > 0)
+                {
+                    await dst.WriteAsync(buffer.AsMemory(0, read), cts.Token);
+                    received += read;
+                    if (total > 0)
+                    {
+                        long now = Environment.TickCount64;
+                        if (now - lastNotify >= 120)
+                        {
+                            lastNotify = now;
+                            double frac = Math.Clamp((double)received / total, 0, 1);
+                            lock (_dlGate)
+                            {
+                                if (_activeDownloads.TryGetValue(key, out var cur))
+                                    _activeDownloads[key] = (cur.Cts, frac);
+                            }
+                            NotifyDownloadsChanged();
+                        }
+                    }
+                }
+            }
+            File.Move(tmp, destination, overwrite: true);
+            tmp = null;
+            onComplete();
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            if (tmp != null) try { File.Delete(tmp); } catch { }
+            return false;
+        }
+        catch (Exception e)
+        {
+            if (tmp != null) try { File.Delete(tmp); } catch { }
+            Log.Error($"listen download {key}", e);
+            return false;
+        }
+        finally
+        {
+            lock (_dlGate)
+            {
+                if (_activeDownloads.Remove(key, out var removed))
+                    removed.Cts.Dispose();
+            }
+            NotifyDownloadsChanged();
+        }
+    }
+
+    public async void DownloadAllSurahs(Reciter reciter)
+    {
+        if (_disposed) return;
+        CancellationTokenSource batchCts;
+        List<int> pending;
+        lock (_dlGate)
+        {
+            if (_batchDownloads.ContainsKey(reciter.Id)) return;
+            var have = EnsureSurahIndexLocked(reciter.Id);
+            pending = Enumerable.Range(1, 114).Where(n => !have.Contains(n)).ToList();
+            if (pending.Count == 0) return;
+            batchCts = new CancellationTokenSource();
+            _batchDownloads[reciter.Id] = (batchCts, 114 - pending.Count, 114);
+        }
+        NotifyDownloadsChanged();
+
+        try
+        {
+            foreach (int surah in pending)
+            {
+                if (_disposed || batchCts.IsCancellationRequested) break;
+                var key = SurahDownloadKey(reciter.Id, surah);
+                await DownloadFileAsync(key, Reciters.SurahUrl(reciter, surah), SurahFilePath(reciter.Id, surah), () =>
+                {
+                    lock (_dlGate) EnsureSurahIndexLocked(reciter.Id).Add(surah);
+                }, batchCts.Token);
+
+                lock (_dlGate)
+                {
+                    if (_batchDownloads.TryGetValue(reciter.Id, out var cur))
+                        _batchDownloads[reciter.Id] = (cur.Cts, EnsureSurahIndexLocked(reciter.Id).Count, 114);
+                }
+                NotifyDownloadsChanged();
+            }
+        }
+        finally
+        {
+            lock (_dlGate)
+            {
+                if (_batchDownloads.Remove(reciter.Id, out var removed))
+                    removed.Cts.Dispose();
+            }
+            NotifyDownloadsChanged();
+        }
+    }
+
+    public void CancelDownload(string key)
+    {
+        lock (_dlGate)
+        {
+            if (_activeDownloads.TryGetValue(key, out var item))
+                try { item.Cts.Cancel(); } catch { }
+        }
+    }
+
+    public void CancelBatchDownload(string reciterId)
+    {
+        lock (_dlGate)
+        {
+            if (_batchDownloads.TryGetValue(reciterId, out var item))
+                try { item.Cts.Cancel(); } catch { }
+        }
+    }
+
+    public void DeleteSurahDownload(string reciterId, int surah)
+    {
+        CancelDownload(SurahDownloadKey(reciterId, surah));
+        var path = SurahFilePath(reciterId, surah);
+        try { if (File.Exists(path)) File.Delete(path); } catch { }
+        lock (_dlGate) EnsureSurahIndexLocked(reciterId).Remove(surah);
+        NotifyDownloadsChanged();
+    }
+
+    public void DeleteReciterDownloads(string reciterId)
+    {
+        CancelBatchDownload(reciterId);
+        lock (_dlGate)
+        {
+            foreach (var (k, v) in _activeDownloads)
+            {
+                if (k.StartsWith(reciterId + ":", StringComparison.Ordinal))
+                    try { v.Cts.Cancel(); } catch { }
+            }
+        }
+        var dir = ReciterDir(reciterId);
+        try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); } catch { }
+        lock (_dlGate) _downloadedSurahs[reciterId] = [];
+        NotifyDownloadsChanged();
+    }
+
+    public void DeleteRareDownload(string collectionId, int trackIndex)
+    {
+        CancelDownload(RareDownloadKey(collectionId, trackIndex));
+        var path = RareFilePath(collectionId, trackIndex);
+        try { if (File.Exists(path)) File.Delete(path); } catch { }
+        lock (_dlGate) EnsureRareIndexLocked(collectionId).Remove(trackIndex);
+        NotifyDownloadsChanged();
     }
 
     public static string SurahTitle(int number, string language)
@@ -560,6 +968,13 @@ internal sealed class MediaHubService : IDisposable
         _disposed = true;
         CancelRadioPending();
         CancelAmbientPending();
+        lock (_dlGate)
+        {
+            foreach (var item in _batchDownloads.Values) try { item.Cts.Cancel(); item.Cts.Dispose(); } catch { }
+            foreach (var item in _activeDownloads.Values) try { item.Cts.Cancel(); item.Cts.Dispose(); } catch { }
+            _batchDownloads.Clear();
+            _activeDownloads.Clear();
+        }
         _tick.Stop();
         _player.Dispose();
         _ambientPlayer.Dispose();

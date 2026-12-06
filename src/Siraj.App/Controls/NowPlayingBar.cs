@@ -56,7 +56,7 @@ public sealed class NowPlayingBar : UserControl
         };
         _playBtn.Click += (_, _) =>
         {
-            if (App.Media.HasMedia) App.Media.TogglePlayPause();
+            if (App.Media.HasAnyAudio) App.Media.TogglePlayPause();
             else if (App.QuranPlayer.IsPlaying) App.QuranPlayer.Pause();
             else App.QuranPlayer.Resume();
         };
@@ -68,7 +68,7 @@ public sealed class NowPlayingBar : UserControl
         });
         _closeBtn = MiniIconBtn("close", () =>
         {
-            if (App.Media.HasMedia) App.Media.Stop();
+            if (App.Media.HasAnyAudio) App.Media.Stop();
             else App.QuranPlayer.Stop();
         });
 
@@ -98,7 +98,7 @@ public sealed class NowPlayingBar : UserControl
         };
         tapArea.Click += (_, _) =>
         {
-            if (App.Media.HasMedia) ExpandRequested?.Invoke();
+            if (App.Media.HasAnyAudio) ExpandRequested?.Invoke();
             else if (App.QuranPlayer.Current is { } a && App.Quran.Status == QuranService.State.Ready)
                 App.MainWindowInstance?.OpenReader(new Views.ReaderArgs(App.Quran.Database.PageOf(a.Surah, a.Ayah), a));
         };
@@ -189,8 +189,9 @@ public sealed class NowPlayingBar : UserControl
     {
         var loc = Loc.Current;
         bool hasMedia = App.Media.HasMedia;
+        bool hasAmbient = App.Media.HasAmbient;
         bool hasQuran = !SuppressForReader && App.QuranPlayer.IsActive;
-        bool show = hasMedia || hasQuran;
+        bool show = hasMedia || hasAmbient || hasQuran;
 
         if (!show)
         {
@@ -214,11 +215,16 @@ public sealed class NowPlayingBar : UserControl
             Kit.AnimateIn(_shell, 0, 14, 0.97f, 150);
         }
 
+        string? activeAmbName = App.Media.ActiveAmbientId is { } ambId &&
+            Core.Audio.ListeningLibrary.AmbientSounds.FirstOrDefault(a => a.Id == ambId) is { } ambInfo
+            ? loc[ambInfo.TitleKey] : null;
+
         if (hasMedia && App.Media.Kind == MediaKind.Radio && App.Media.CurrentStation is { } st)
         {
             _artSlot.Content = PortraitAvatar.Create(st.ArtworkFile, st.Name(loc.Language), 42, 12, activeRing: App.Media.IsPlaying);
             _title.Text = st.Name(loc.Language);
-            _subtitle.Text = App.Media.IsBuffering ? loc["radio_connecting"] : (st.HasPlace ? $"{loc["radio_live_badge"]}{loc.Sep}{st.Location(loc.Language)}" : loc["radio_live_badge"]);
+            string baseSub = App.Media.IsBuffering ? loc["radio_connecting"] : (st.HasPlace ? $"{loc["radio_live_badge"]}{loc.Sep}{st.Location(loc.Language)}" : loc["radio_live_badge"]);
+            _subtitle.Text = activeAmbName != null ? $"{baseSub}{loc.Sep}{activeAmbName}" : baseSub;
             _eq.IsActive = App.Media.IsPlaying;
             _eq.Visibility = App.Media.IsPlaying ? Visibility.Visible : Visibility.Collapsed;
             _playIcon.IconKey = App.Media.IsPlaying ? "pause" : "play";
@@ -230,7 +236,8 @@ public sealed class NowPlayingBar : UserControl
         {
             _artSlot.Content = PortraitAvatar.Create(tr.Artwork, tr.Subtitle, 42, 21, activeRing: App.Media.IsPlaying);
             _title.Text = tr.Title;
-            _subtitle.Text = App.Media.IsBuffering ? loc["radio_connecting"] : tr.Subtitle;
+            string baseSub = App.Media.IsBuffering ? loc["radio_connecting"] : tr.Subtitle;
+            _subtitle.Text = activeAmbName != null ? $"{baseSub}{loc.Sep}{activeAmbName}" : baseSub;
             _eq.IsActive = App.Media.IsPlaying;
             _eq.Visibility = App.Media.IsPlaying ? Visibility.Visible : Visibility.Collapsed;
             _playIcon.IconKey = App.Media.IsPlaying ? "pause" : "play";
@@ -238,6 +245,26 @@ public sealed class NowPlayingBar : UserControl
             _nextBtn.Visibility = Visibility.Visible;
             _progressTrack.Visibility = Visibility.Visible;
             UpdateProgress();
+        }
+        else if (hasAmbient && App.Media.ActiveAmbientId is { } aId &&
+                 Core.Audio.ListeningLibrary.AmbientSounds.FirstOrDefault(a => a.Id == aId) is { } amb)
+        {
+            _artSlot.Content = new Border
+            {
+                Width = 42, Height = 42, CornerRadius = new CornerRadius(14),
+                Background = Kit.B("SirajPrimarySoftBrush"),
+                BorderBrush = Kit.B(App.Media.IsAmbientPlaying ? "SirajPrimaryBrush" : "SirajPrimaryBorderBrush"),
+                BorderThickness = new Thickness(App.Media.IsAmbientPlaying ? 1.5 : 1),
+                Child = SirajVectorIcon.Make(amb.IconKey, 20, Kit.B("SirajPrimaryBrush")),
+            };
+            _title.Text = loc[amb.TitleKey];
+            _subtitle.Text = App.Media.AmbientLoading ? loc["win_ambient_loading"] : loc["ambient_title"];
+            _eq.IsActive = App.Media.IsAmbientPlaying;
+            _eq.Visibility = App.Media.IsAmbientPlaying ? Visibility.Visible : Visibility.Collapsed;
+            _playIcon.IconKey = App.Media.IsAmbientPlaying ? "pause" : "play";
+            _prevBtn.Visibility = Visibility.Collapsed;
+            _nextBtn.Visibility = Visibility.Collapsed;
+            _progressTrack.Visibility = Visibility.Collapsed;
         }
         else if (hasQuran && App.QuranPlayer.Current is { } ayah)
         {

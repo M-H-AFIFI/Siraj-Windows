@@ -628,7 +628,19 @@
     "win_widgets_card_title": "مواقيت الصلاة على سطح المكتب",
     "win_widgets_desc": "ثبّت أدوات المواقيت مباشرة على سطح المكتب. اسحب أي أداة لتحريكها، أو انقر عليها بالزر الأيمن لتغيير مظهرها أو إزالتها.",
     "win_widgets_none": "لم تُضف أي أداة بعد. اختر أداة من المعرض أدناه.",
-    "win_widgets_placed": "على سطح المكتب"
+    "win_widgets_placed": "على سطح المكتب",
+    "win_listen_download": "تنزيل للاستماع دون إنترنت",
+    "win_listen_download_all": "تنزيل الكل",
+    "win_listen_downloading": "جارٍ التنزيل…",
+    "win_listen_downloading_batch": "جارٍ التنزيل {0}/{1}",
+    "win_listen_downloaded": "محفوظ دون إنترنت",
+    "win_listen_saved_count": "{0} محفوظة",
+    "win_listen_offline_badge": "دون إنترنت",
+    "win_listen_remove_download": "حذف التنزيل",
+    "win_listen_delete_all": "حذف التنزيلات",
+    "win_listen_cancel_download": "إلغاء التنزيل",
+    "win_ambient_loading": "جارٍ تحميل الصوت…",
+    "win_ambient_failed": "تعذّر تحميل الصوت. تحقق من الاتصال."
   },
   "plurals": {
     "calendar_countdown_days_left": {

@@ -628,7 +628,19 @@
     "win_widgets_card_title": "Prayer times on your desktop",
     "win_widgets_desc": "Pin prayer widgets directly to your desktop. Drag any widget to move it, or right-click to change its style or remove it.",
     "win_widgets_none": "No widgets added yet. Pick one from the gallery below.",
-    "win_widgets_placed": "On your desktop"
+    "win_widgets_placed": "On your desktop",
+    "win_listen_download": "Download for offline listening",
+    "win_listen_download_all": "Download all",
+    "win_listen_downloading": "Downloading…",
+    "win_listen_downloading_batch": "Downloading {0}/{1}",
+    "win_listen_downloaded": "Saved offline",
+    "win_listen_saved_count": "{0} saved",
+    "win_listen_offline_badge": "Offline",
+    "win_listen_remove_download": "Remove download",
+    "win_listen_delete_all": "Delete downloads",
+    "win_listen_cancel_download": "Cancel download",
+    "win_ambient_loading": "Loading sound…",
+    "win_ambient_failed": "Couldn't load sound. Check your connection."
   },
   "plurals": {
     "calendar_countdown_days_left": {

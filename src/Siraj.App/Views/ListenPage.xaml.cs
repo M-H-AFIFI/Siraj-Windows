@@ -21,6 +21,8 @@ public sealed partial class ListenPage : Page
         Grid NameRow,
         Border Pill,
         TextBlock PillText,
+        Border OfflinePill,
+        TextBlock OfflinePillText,
         Button PlayBtn,
         SirajVectorIcon PlayIcon,
         Button Card);
@@ -32,7 +34,17 @@ public sealed partial class ListenPage : Page
         TextBlock TitleText,
         StackPanel Trailing,
         SirajVectorIcon TrailingIcon,
+        Button DownloadBtn,
+        SirajVectorIcon DownloadIcon,
+        TextBlock DownloadPct,
         Button Card);
+
+    private sealed record RareTrackParts(
+        string CollectionId,
+        int TrackIndex,
+        Button DownloadBtn,
+        SirajVectorIcon DownloadIcon,
+        TextBlock DownloadPct);
 
     private ListenFilter _filter = ListenFilter.All;
     private string _query = "";
@@ -42,10 +54,14 @@ public sealed partial class ListenPage : Page
     private StackPanel? _hubListHost;
     private StackPanel? _surahListHost;
     private Border? _reciterHeroAvatar;
+    private Button? _downloadAllBtn;
+    private Button? _deleteAllBtn;
+    private ProgressBar? _batchProgressBar;
     private TextBlock? _ambientLabel;
     private Button? _ambientBtn;
     private readonly List<HubCardParts> _hubCards = [];
     private readonly List<SurahCardParts> _surahCards = [];
+    private readonly List<RareTrackParts> _rareTrackParts = [];
     private string _builtStateKey = "";
     private bool _subscribed;
     private bool _listComplete = true;
@@ -65,6 +81,7 @@ public sealed partial class ListenPage : Page
         if (!_subscribed)
         {
             App.Media.Changed += OnMediaChanged;
+            App.Media.DownloadsChanged += OnDownloadsChanged;
             App.Theme.Changed += OnThemeChanged;
             _subscribed = true;
         }
@@ -75,6 +92,7 @@ public sealed partial class ListenPage : Page
         {
             UpdateAmbientChip();
             UpdateIndicatorsInPlace();
+            UpdateDownloadVisualsInPlace();
         }
     }
 
@@ -85,6 +103,7 @@ public sealed partial class ListenPage : Page
         if (_subscribed)
         {
             App.Media.Changed -= OnMediaChanged;
+            App.Media.DownloadsChanged -= OnDownloadsChanged;
             App.Theme.Changed -= OnThemeChanged;
             _subscribed = false;
         }
@@ -109,6 +128,109 @@ public sealed partial class ListenPage : Page
             return;
         }
         UpdateIndicatorsInPlace();
+    }
+
+    private void OnDownloadsChanged()
+    {
+        if (!IsLoaded) return;
+        UpdateDownloadVisualsInPlace();
+    }
+
+    private void UpdateDownloadVisualsInPlace()
+    {
+        var loc = Loc.Current;
+        if (_selectedReciter is { } rec)
+        {
+            UpdateReciterHeroDownloadUi(rec);
+            foreach (var c in _surahCards)
+            {
+                string key = MediaHubService.SurahDownloadKey(rec.Id, c.SurahNumber);
+                bool done = App.Media.IsSurahDownloaded(rec.Id, c.SurahNumber);
+                double prog = App.Media.DownloadProgressOf(key);
+                ApplyDownloadButtonState(c.DownloadBtn, c.DownloadIcon, c.DownloadPct, done, prog);
+            }
+            return;
+        }
+        if (_selectedRare != null)
+        {
+            foreach (var r in _rareTrackParts)
+            {
+                string key = MediaHubService.RareDownloadKey(r.CollectionId, r.TrackIndex);
+                bool done = App.Media.IsRareDownloaded(r.CollectionId, r.TrackIndex);
+                double prog = App.Media.DownloadProgressOf(key);
+                ApplyDownloadButtonState(r.DownloadBtn, r.DownloadIcon, r.DownloadPct, done, prog);
+            }
+            return;
+        }
+        foreach (var h in _hubCards)
+        {
+            int saved = App.Media.DownloadedSurahCount(h.ReciterId);
+            h.OfflinePill.Visibility = saved > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (saved > 0)
+                h.OfflinePillText.Text = saved >= 114 ? loc["win_listen_offline_badge"] : loc.Format("win_listen_saved_count", loc.Number(saved));
+        }
+    }
+
+    private static void ApplyDownloadButtonState(Button btn, SirajVectorIcon icon, TextBlock pctText, bool downloaded, double progress)
+    {
+        var loc = Loc.Current;
+        if (progress >= 0)
+        {
+            icon.Visibility = Visibility.Collapsed;
+            pctText.Visibility = Visibility.Visible;
+            pctText.Text = progress > 0 ? loc.Digitize($"{(int)Math.Round(progress * 100)}%") : "…";
+            btn.Background = Kit.B("SirajPrimarySoftBrush");
+            ToolTipService.SetToolTip(btn, loc["win_listen_cancel_download"]);
+        }
+        else if (downloaded)
+        {
+            icon.Visibility = Visibility.Visible;
+            pctText.Visibility = Visibility.Collapsed;
+            icon.IconKey = "download_done";
+            icon.Brush = Kit.B("SirajPrimaryBrush");
+            btn.Background = Kit.B("SirajPrimarySoftBrush");
+            ToolTipService.SetToolTip(btn, $"{loc["win_listen_downloaded"]} · {loc["win_listen_remove_download"]}");
+        }
+        else
+        {
+            icon.Visibility = Visibility.Visible;
+            pctText.Visibility = Visibility.Collapsed;
+            icon.IconKey = "download";
+            icon.Brush = Kit.B("SirajOnSurfaceVariantBrush");
+            btn.Background = new SolidColorBrush(Colors.Transparent);
+            ToolTipService.SetToolTip(btn, loc["win_listen_download"]);
+        }
+    }
+
+    private void UpdateReciterHeroDownloadUi(Reciter reciter)
+    {
+        if (_downloadAllBtn == null || _deleteAllBtn == null || _batchProgressBar == null) return;
+        var loc = Loc.Current;
+        int saved = App.Media.DownloadedSurahCount(reciter.Id);
+        var batch = App.Media.BatchProgressOf(reciter.Id);
+
+        if (batch is { } b)
+        {
+            _downloadAllBtn.Content = $"{loc.Format("win_listen_downloading_batch", loc.Number(b.Done), loc.Number(b.Total))} · {loc["settings_cancel"]}";
+            _downloadAllBtn.IsEnabled = true;
+            _batchProgressBar.Visibility = Visibility.Visible;
+            _batchProgressBar.Value = b.Total > 0 ? (double)b.Done / b.Total * 100.0 : 0;
+        }
+        else if (saved >= 114)
+        {
+            _downloadAllBtn.Content = loc["win_listen_downloaded"];
+            _downloadAllBtn.IsEnabled = false;
+            _batchProgressBar.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            _downloadAllBtn.Content = saved > 0
+                ? $"{loc["win_listen_download_all"]} ({loc.Number(saved)}/{loc.Number(114)})"
+                : loc["win_listen_download_all"];
+            _downloadAllBtn.IsEnabled = true;
+            _batchProgressBar.Visibility = Visibility.Collapsed;
+        }
+        _deleteAllBtn.Visibility = saved > 0 && batch == null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateIndicatorsInPlace()
@@ -199,6 +321,10 @@ public sealed partial class ListenPage : Page
     {
         var loc = Loc.Current;
         _surahListHost = null;
+        _rareTrackParts.Clear();
+        _downloadAllBtn = null;
+        _deleteAllBtn = null;
+        _batchProgressBar = null;
         var (root, body) = Kit.Page(loc["listen_title"], loc["win_listen_subtitle"], 1140);
 
         var actionsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
@@ -209,8 +335,8 @@ public sealed partial class ListenPage : Page
         _ambientBtn = new Button
         {
             Content = ambientInner, Style = (Style)Application.Current.Resources["SirajButton"],
-            Flyout = FullPlayerOverlay.BuildAmbientFlyout(),
         };
+        _ambientBtn.Click += (_, _) => FullPlayerOverlay.ShowAmbientFlyout(_ambientBtn, Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft);
         UpdateAmbientChip();
         actionsRow.Children.Add(_ambientBtn);
 
@@ -358,9 +484,17 @@ public sealed partial class ListenPage : Page
                 : !string.IsNullOrEmpty(reciter.Riwayah) && !reciter.Riwayah.Contains("حفص")
                     ? reciter.Riwayah
                     : reciter.StyleName(loc.Language) ?? loc["listen_filter_murattal"];
+            var pillRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
             var pill = Kit.Pill(badge, activeHere ? "SirajPrimarySoftBrush" : "SirajGlassPillBrush",
                 activeHere ? "SirajPrimaryBrush" : "SirajOnSurfaceVariantBrush");
-            txt.Children.Add(pill);
+            pillRow.Children.Add(pill);
+
+            int savedCount = App.Media.DownloadedSurahCount(reciter.Id);
+            string savedText = savedCount >= 114 ? loc["win_listen_offline_badge"] : loc.Format("win_listen_saved_count", loc.Number(savedCount));
+            var offlinePill = Kit.Pill(savedText, "SirajPrimarySoftBrush", "SirajPrimaryBrush");
+            offlinePill.Visibility = savedCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+            pillRow.Children.Add(offlinePill);
+            txt.Children.Add(pillRow);
             Grid.SetColumn(txt, 1);
             grid.Children.Add(txt);
 
@@ -392,7 +526,7 @@ public sealed partial class ListenPage : Page
             },
                 name: reciter.Name(loc.Language), padding: new Thickness(14, 12, 14, 12));
             if (activeHere) card.BorderBrush = Kit.B("SirajPrimaryBrush");
-            _hubCards.Add(new HubCardParts(reciter.Id, avatar, nameRow, pill, (TextBlock)pill.Child, play, playIcon, card));
+            _hubCards.Add(new HubCardParts(reciter.Id, avatar, nameRow, pill, (TextBlock)pill.Child, offlinePill, (TextBlock)offlinePill.Child, play, playIcon, card));
             builtCount++;
             if (builtCount >= reciters.Count) _listComplete = true;
             return card;
@@ -435,14 +569,49 @@ public sealed partial class ListenPage : Page
         pills.Children.Add(Kit.Pill(reciter.Riwayah ?? loc["listen_riwayah"], "SirajGlassPillBrush", "SirajOnSurfaceVariantBrush"));
         info.Children.Add(pills);
 
-        var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 4, 0, 0) };
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0) };
         btns.Children.Add(Ui.Button(loc["play"], () => App.Media.PlayReciterSurah(reciter, 1), primary: true));
         btns.Children.Add(Ui.Button(loc["listen_shuffle"], () =>
         {
             if (!App.Media.Shuffle) App.Media.ToggleShuffle();
             App.Media.PlayReciterSurah(reciter, Random.Shared.Next(1, 115));
         }));
+        _downloadAllBtn = Ui.Button(loc["win_listen_download_all"], () =>
+        {
+            if (App.Media.IsBatchDownloading(reciter.Id))
+                App.Media.CancelBatchDownload(reciter.Id);
+            else
+                App.Media.DownloadAllSurahs(reciter);
+        });
+        btns.Children.Add(_downloadAllBtn);
+
+        _deleteAllBtn = new Button
+        {
+            Content = Kit.Icon("delete", 16, Kit.B("SirajOnSurfaceVariantBrush")),
+            Width = 38, Height = 38, Padding = new Thickness(0), CornerRadius = new CornerRadius(12),
+            Background = Kit.B("SirajGlassPillBrush"), BorderBrush = Kit.B("SirajGlassBorderBrush"), BorderThickness = new Thickness(1),
+            UseSystemFocusVisuals = false, Visibility = Visibility.Collapsed,
+        };
+        ToolTipService.SetToolTip(_deleteAllBtn, loc["win_listen_delete_all"]);
+        _deleteAllBtn.Click += (_, _) =>
+        {
+            var confirm = new MenuFlyout();
+            var del = new MenuFlyoutItem { Text = loc["win_listen_delete_all"] };
+            del.Click += (_, _) => App.Media.DeleteReciterDownloads(reciter.Id);
+            confirm.Items.Add(del);
+            confirm.ShowAt(_deleteAllBtn);
+        };
+        btns.Children.Add(_deleteAllBtn);
         info.Children.Add(btns);
+
+        _batchProgressBar = new ProgressBar
+        {
+            Minimum = 0, Maximum = 100, Height = 5, CornerRadius = new CornerRadius(3),
+            Visibility = Visibility.Collapsed, Margin = new Thickness(0, 4, 0, 0),
+            Foreground = Kit.B("SirajPrimaryBrush"), Background = Kit.B("SirajSurfaceContainerHighBrush"),
+        };
+        info.Children.Add(_batchProgressBar);
+        UpdateReciterHeroDownloadUi(reciter);
         Grid.SetColumn(info, 1);
         hero.Children.Add(info);
         body.Children.Add(Kit.Card(hero, new Thickness(24)));
@@ -521,14 +690,50 @@ public sealed partial class ListenPage : Page
                 Grid.SetColumn(txt, 1);
                 row.Children.Add(txt);
 
-                var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+                var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
                 if (playingThis) trailing.Children.Add(new EqualizerBars(14) { IsActive = true });
+
+                int surahNum = n;
+                var dlIcon = Kit.Icon("download", 16, Kit.B("SirajOnSurfaceVariantBrush"));
+                var dlPct = Kit.Tabular(Kit.Text("", "SirajCaption", 11, bold: true, brush: Kit.B("SirajPrimaryBrush")));
+                dlPct.Visibility = Visibility.Collapsed;
+                var dlHost = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                dlHost.Children.Add(dlIcon);
+                dlHost.Children.Add(dlPct);
+                var dlBtn = new Button
+                {
+                    Content = dlHost, Width = 34, Height = 34, Padding = new Thickness(0), CornerRadius = new CornerRadius(17),
+                    Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
+                    UseSystemFocusVisuals = false,
+                };
+                string dlKey = MediaHubService.SurahDownloadKey(reciter.Id, surahNum);
+                ApplyDownloadButtonState(dlBtn, dlIcon, dlPct, App.Media.IsSurahDownloaded(reciter.Id, surahNum), App.Media.DownloadProgressOf(dlKey));
+                dlBtn.Click += (_, _) =>
+                {
+                    if (App.Media.IsDownloading(dlKey))
+                    {
+                        App.Media.CancelDownload(dlKey);
+                    }
+                    else if (App.Media.IsSurahDownloaded(reciter.Id, surahNum))
+                    {
+                        var menu = new MenuFlyout();
+                        var rm = new MenuFlyoutItem { Text = loc["win_listen_remove_download"] };
+                        rm.Click += (_, _) => App.Media.DeleteSurahDownload(reciter.Id, surahNum);
+                        menu.Items.Add(rm);
+                        menu.ShowAt(dlBtn);
+                    }
+                    else
+                    {
+                        _ = App.Media.DownloadSurahAsync(reciter, surahNum);
+                    }
+                };
+                trailing.Children.Add(dlBtn);
+
                 var trailingIcon = Kit.Icon(playingThis ? "pause" : "play", 17, Kit.B("SirajPrimaryBrush"));
                 trailing.Children.Add(trailingIcon);
                 Grid.SetColumn(trailing, 2);
                 row.Children.Add(trailing);
 
-                int surahNum = n;
                 var card = Kit.CardButton(row, () =>
                 {
                     if (App.Media.Kind == MediaKind.Listen &&
@@ -543,7 +748,7 @@ public sealed partial class ListenPage : Page
                     }
                 }, name: title, padding: new Thickness(14, 10, 16, 10));
                 if (isThis) card.BorderBrush = Kit.B("SirajPrimaryBrush");
-                _surahCards.Add(new SurahCardParts(surahNum, num, numText, titleTb, trailing, trailingIcon, card));
+                _surahCards.Add(new SurahCardParts(surahNum, num, numText, titleTb, trailing, trailingIcon, dlBtn, dlIcon, dlPct, card));
                 _surahListHost.Children.Add(card);
             }
         }
@@ -574,6 +779,10 @@ public sealed partial class ListenPage : Page
         var loc = Loc.Current;
         _hubListHost = null;
         _surahListHost = null;
+        _rareTrackParts.Clear();
+        _downloadAllBtn = null;
+        _deleteAllBtn = null;
+        _batchProgressBar = null;
         var (root, body) = Kit.Page(collection.Name(loc.Language), loc["listen_zaher_bio"], 980,
             back: () =>
             {
@@ -618,13 +827,46 @@ public sealed partial class ListenPage : Page
             txt.Children.Add(meta);
             row.Children.Add(txt);
 
-            var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+            var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
             if (playingThis) trailing.Children.Add(new EqualizerBars(14) { IsActive = true });
+
+            int idx = i;
+            var rDlIcon = Kit.Icon("download", 16, Kit.B("SirajOnSurfaceVariantBrush"));
+            var rDlPct = Kit.Tabular(Kit.Text("", "SirajCaption", 11, bold: true, brush: Kit.B("SirajPrimaryBrush")));
+            rDlPct.Visibility = Visibility.Collapsed;
+            var rDlHost = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            rDlHost.Children.Add(rDlIcon);
+            rDlHost.Children.Add(rDlPct);
+            var rDlBtn = new Button
+            {
+                Content = rDlHost, Width = 34, Height = 34, Padding = new Thickness(0), CornerRadius = new CornerRadius(17),
+                Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
+                UseSystemFocusVisuals = false,
+            };
+            string rKey = MediaHubService.RareDownloadKey(collection.Id, idx);
+            ApplyDownloadButtonState(rDlBtn, rDlIcon, rDlPct, App.Media.IsRareDownloaded(collection.Id, idx), App.Media.DownloadProgressOf(rKey));
+            rDlBtn.Click += (_, _) =>
+            {
+                if (App.Media.IsDownloading(rKey))
+                    App.Media.CancelDownload(rKey);
+                else if (App.Media.IsRareDownloaded(collection.Id, idx))
+                {
+                    var menu = new MenuFlyout();
+                    var rm = new MenuFlyoutItem { Text = loc["win_listen_remove_download"] };
+                    rm.Click += (_, _) => App.Media.DeleteRareDownload(collection.Id, idx);
+                    menu.Items.Add(rm);
+                    menu.ShowAt(rDlBtn);
+                }
+                else
+                    _ = App.Media.DownloadRareTrackAsync(collection, idx);
+            };
+            trailing.Children.Add(rDlBtn);
+            _rareTrackParts.Add(new RareTrackParts(collection.Id, idx, rDlBtn, rDlIcon, rDlPct));
+
             trailing.Children.Add(Kit.Icon(playingThis ? "pause" : "play", 18, Kit.B("SirajPrimaryBrush")));
             Grid.SetColumn(trailing, 1);
             row.Children.Add(trailing);
 
-            int idx = i;
             var btn = Kit.CardButton(row, () =>
             {
                 if (isThis) App.Media.TogglePlayPause();

@@ -628,7 +628,19 @@
     "win_widgets_card_title": "اوقاتِ نماز آپ کے ڈیسک ٹاپ پر",
     "win_widgets_desc": "اوقاتِ نماز کے ویجٹس براہِ راست اپنے ڈیسک ٹاپ پر لگائیں۔ منتقل کرنے کے لیے گھسیٹیں، اور انداز بدلنے یا ہٹانے کے لیے رائٹ کلک کریں۔",
     "win_widgets_none": "ابھی کوئی ویجٹ شامل نہیں۔ نیچے گیلری سے ایک منتخب کریں۔",
-    "win_widgets_placed": "آپ کے ڈیسک ٹاپ پر"
+    "win_widgets_placed": "آپ کے ڈیسک ٹاپ پر",
+    "win_listen_download": "آف لائن سننے کے لیے ڈاؤن لوڈ کریں",
+    "win_listen_download_all": "سب ڈاؤن لوڈ کریں",
+    "win_listen_downloading": "ڈاؤن لوڈ ہو رہا ہے…",
+    "win_listen_downloading_batch": "ڈاؤن لوڈ {0}/{1}",
+    "win_listen_downloaded": "آف لائن محفوظ",
+    "win_listen_saved_count": "{0} محفوظ",
+    "win_listen_offline_badge": "آف لائن",
+    "win_listen_remove_download": "ڈاؤن لوڈ ہٹائیں",
+    "win_listen_delete_all": "ڈاؤن لوڈز حذف کریں",
+    "win_listen_cancel_download": "ڈاؤن لوڈ منسوخ کریں",
+    "win_ambient_loading": "آواز لوڈ ہو رہی ہے…",
+    "win_ambient_failed": "آواز لوڈ نہ ہو سکی۔ اپنا انٹرنیٹ چیک کریں۔"
   },
   "plurals": {
     "calendar_countdown_days_left": {

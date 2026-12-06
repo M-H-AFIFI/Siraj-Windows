@@ -628,7 +628,19 @@
     "win_widgets_card_title": "Namaz vakitleri masaüstünüzde",
     "win_widgets_desc": "Namaz araçlarını doğrudan masaüstünüze sabitleyin. Taşımak için sürükleyin, stilini değiştirmek veya kaldırmak için sağ tıklayın.",
     "win_widgets_none": "Henüz araç eklenmedi. Aşağıdaki galeriden bir tane seçin.",
-    "win_widgets_placed": "Masaüstünüzde"
+    "win_widgets_placed": "Masaüstünüzde",
+    "win_listen_download": "Çevrimdışı dinlemek için indir",
+    "win_listen_download_all": "Tümünü indir",
+    "win_listen_downloading": "İndiriliyor…",
+    "win_listen_downloading_batch": "İndiriliyor {0}/{1}",
+    "win_listen_downloaded": "Çevrimdışı kaydedildi",
+    "win_listen_saved_count": "{0} kayıtlı",
+    "win_listen_offline_badge": "Çevrimdışı",
+    "win_listen_remove_download": "İndirmeyi kaldır",
+    "win_listen_delete_all": "İndirmeleri sil",
+    "win_listen_cancel_download": "İndirmeyi iptal et",
+    "win_ambient_loading": "Ses yükleniyor…",
+    "win_ambient_failed": "Ses yüklenemedi. Bağlantınızı kontrol edin."
   },
   "plurals": {
     "calendar_countdown_days_left": {
