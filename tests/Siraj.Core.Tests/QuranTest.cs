@@ -117,8 +117,8 @@ public class QuranTest(ITestOutputHelper output)
         var jalil = Reciters.Find("ar.khalidaljalil");
         Assert.Equal(ReciterMode.SurahSegments, jalil.Mode);
         Assert.Equal("https://download.quranicaudio.com/qdc/khalid_jalil/murattal/mp3/18.mp3", Reciters.SurahUrl(jalil, 18).ToString());
-        Assert.Equal(34, Reciters.All.Count);
-        Assert.Equal(75, Reciters.SurahServers.Count);
+        Assert.Equal(35, Reciters.All.Count);
+        Assert.Equal(76, Reciters.SurahServers.Count);
         Assert.All(Reciters.All, r =>
         {
             var url = Reciters.SurahUrl(r, 1).ToString();

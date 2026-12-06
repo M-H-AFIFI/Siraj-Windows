@@ -46,14 +46,19 @@ public sealed record AppSettings
     public Quran.QuranPosition? LastRead { get; set; }
     public List<Quran.Bookmark> Bookmarks { get; set; } = [];
     public string ReciterId { get; set; } = Quran.Reciters.DefaultId;
+    public string MushafEdition { get; set; } = "kfgqpc_v1";
     public string QuranTheme { get; set; } = "System";
     public string QuranPaper { get; set; } = "Creamy";
     public bool QuranSpread { get; set; } = true;
+    [JsonIgnore]
+    public bool QuranTwoPage
+    {
+        get => QuranSpread;
+        set => QuranSpread = value;
+    }
+    public bool QuranPageCurl { get; init; } = true;
+    public int QuranAutoScrollSeconds { get; init; } = 90;
     public bool QuranContinuous { get; set; } = true;
-
-    public bool AdhkarTranslation { get; set; } = true;
-    public bool AdhkarTransliteration { get; set; } = true;
-    public bool AdhkarVirtues { get; set; } = true;
 
     public List<string> PinnedRadioIds { get; set; } = [];
     public string? LastRadioStationId { get; set; }

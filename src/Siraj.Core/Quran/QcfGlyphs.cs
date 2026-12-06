@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Hashing;
 using System.Text;
 
@@ -7,6 +8,8 @@ public sealed class QcfGlyphs
 {
     public const int PageCount = 604;
     public const int SlotCount = 194;
+    public const int V4SlotCount = 188;
+    public const int V4SlotBase = 0xFC41;
 
     private static readonly int[] SlotCodepoints =
         Enumerable.Range(0xFB51, 0xFBB1 - 0xFB51 + 1).Concat(Enumerable.Range(0xFBD3, 0xFC33 - 0xFBD3 + 1)).ToArray();
@@ -26,10 +29,21 @@ public sealed class QcfGlyphs
     public const string BasmalahGlyphs = "!\"#";
 
     private readonly (uint Fingerprint, byte[] SlotCounts)[] _pages;
+    private readonly bool _v4;
 
-    private QcfGlyphs((uint, byte[])[] pages) => _pages = pages;
+    private QcfGlyphs((uint, byte[])[] pages, bool v4)
+    {
+        _pages = pages;
+        _v4 = v4;
+    }
 
-    public static QcfGlyphs Load(TextReader reader)
+    public bool IsV4 => _v4;
+
+    public static QcfGlyphs Load(TextReader reader) => Load(reader, v4: false);
+
+    public static QcfGlyphs LoadV4(TextReader reader) => Load(reader, v4: true);
+
+    public static QcfGlyphs Load(TextReader reader, bool v4)
     {
         var pages = new List<(uint, byte[])>(PageCount);
         while (reader.ReadLine() is { } line)
@@ -44,12 +58,21 @@ public sealed class QcfGlyphs
             pages.Add((Convert.ToUInt32(line[..space], 16), digits.Select(d => (byte)(d - '0')).ToArray()));
         }
         if (pages.Count != PageCount) throw new InvalidDataException($"Expected {PageCount} pages in glyph table, found {pages.Count}.");
-        return new QcfGlyphs(pages.ToArray());
+        return new QcfGlyphs(pages.ToArray(), v4);
     }
 
-    public static string SlotGlyph(int slot) => slot is >= 0 and < SlotCount ? char.ConvertFromUtf32(SlotCodepoints[slot]) : "";
+    public static string SlotGlyph(int slot) => SlotGlyph(slot, v4: false);
+
+    public static string SlotGlyph(int slot, bool v4) => v4
+        ? (slot is >= 0 and < V4SlotCount ? char.ConvertFromUtf32(V4SlotBase + slot) : "")
+        : (slot is >= 0 and < SlotCount ? char.ConvertFromUtf32(SlotCodepoints[slot]) : "");
 
     public static string SurahBanner(int surah) => surah is >= 1 and <= 114 ? char.ConvertFromUtf32(SurahBannerCodepoints[surah - 1]) : "";
+
+    public IReadOnlyList<byte>? SlotCountsFor(int pageNumber) =>
+        pageNumber is >= 1 and <= PageCount && _pages[pageNumber - 1].SlotCounts.Length > 0
+            ? _pages[pageNumber - 1].SlotCounts
+            : null;
 
     public IReadOnlyList<string>? GlyphsFor(MushafPage page)
     {
@@ -71,13 +94,28 @@ public sealed class QcfGlyphs
         foreach (var count in counts)
         {
             var sb = new StringBuilder(count * 2);
-            for (int k = 0; k < count; k++) sb.Append(SlotGlyph(slot + k));
+            for (int k = 0; k < count; k++) sb.Append(SlotGlyph(slot + k, _v4));
             slot += count;
             glyphs.Add(sb.ToString());
         }
         return glyphs;
     }
 
-    public static bool IsAyahMarker(string text) =>
-        !string.IsNullOrWhiteSpace(text) && text.All(c => c is >= '٠' and <= '٩' || c == '۝' || char.IsWhiteSpace(c));
+    public static bool IsAyahMarker(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        bool hasLetter = false;
+        foreach (char c in text)
+        {
+            if (char.IsWhiteSpace(c)) continue;
+            if (c is >= '٠' and <= '٩' || c is >= '۰' and <= '۹' || c is >= '0' and <= '9' || c is '۝' or '\uFD3E' or '\uFD3F')
+                continue;
+            var cat = CharUnicodeInfo.GetUnicodeCategory(c);
+            if (cat == UnicodeCategory.PrivateUse || cat == UnicodeCategory.NonSpacingMark || cat == UnicodeCategory.EnclosingMark)
+                continue;
+            hasLetter = true;
+            break;
+        }
+        return !hasLetter;
+    }
 }

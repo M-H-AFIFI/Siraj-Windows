@@ -25,12 +25,13 @@ internal sealed class MushafPageView : UserControl
     private const float Outer = 10, Top = 4, Bottom = 14;
     private const float HeadBand = 30, FootBand = 28, TextSide = 6;
 
-    private static readonly Dictionary<int, Task<PageLayout?>> Layouts = new();
-    private static readonly LinkedList<int> LayoutOrder = new();
+    private static readonly Dictionary<string, Task<PageLayout?>> Layouts = new(StringComparer.Ordinal);
+    private static readonly LinkedList<string> LayoutOrder = new();
     private static CanvasTextFormat? _captionLeft, _captionRight, _captionCenter;
 
     private readonly CanvasControl _canvas;
     private int _page;
+    private string _layoutKey = "";
     private int _request;
     private PageLayout? _layout;
     private PlacedPage? _placed;
@@ -81,6 +82,7 @@ internal sealed class MushafPageView : UserControl
         {
             _layout = null;
             _placed = null;
+            _layoutKey = "";
             _canvas.RemoveFromVisualTree();
         };
     }
@@ -102,8 +104,13 @@ internal sealed class MushafPageView : UserControl
 
     public void SetColors(MushafColors colors)
     {
+        bool inkChanged = colors.IsDark != _colors.IsDark || colors.Ink != _colors.Ink;
         _colors = colors;
-        _canvas.Invalidate();
+        string edition = MushafEditions.Resolve(App.Settings.Current.MushafEdition);
+        if (inkChanged && _page > 0 && MushafEditions.UsesV4Fonts(edition))
+            Show(_page);
+        else
+            _canvas.Invalidate();
     }
 
     public void SetHighlights((int, int)? playing, (int, int)? selected)
@@ -114,37 +121,54 @@ internal sealed class MushafPageView : UserControl
         _canvas.Invalidate();
     }
 
+    public void Refresh()
+    {
+        if (_page > 0) Show(_page);
+    }
+
     public bool Shows((int Surah, int Ayah) ayah) => _layout?.Page.Ayahs().Contains(ayah) ?? false;
+
+    private static string BuildCacheKey(string edition, int page, MushafColors colors) =>
+        MushafEditions.UsesV4Fonts(edition)
+            ? $"{edition}:{page}:{(colors.IsDark ? 1 : 0)}:{colors.InkArgb:X8}:{App.Quran.FontsGeneration}"
+            : $"{edition}:{page}";
 
     public static void Prefetch(int page)
     {
-        if (page >= 1 && page <= QuranDatabase.PageCount) _ = LayoutOf(page);
+        string edition = MushafEditions.Resolve(App.Settings.Current.MushafEdition);
+        int maxPage = MushafEditions.PageCount(edition);
+        if (page < 1 || page > maxPage) return;
+        var s = App.Settings.Current;
+        var colors = MushafColors.For(s.QuranTheme, s.QuranPaper, App.Theme.IsDark, s.BlackMode, ThemeService.ToColor(App.Theme.Scheme.Primary));
+        _ = LayoutOf(edition, page, colors);
     }
 
-    private static Task<PageLayout?> LayoutOf(int page)
+    private static Task<PageLayout?> LayoutOf(string edition, int page, MushafColors colors)
     {
+        string key = BuildCacheKey(edition, page, colors);
         lock (Layouts)
         {
-            if (Layouts.TryGetValue(page, out var kept))
+            if (Layouts.TryGetValue(key, out var kept))
             {
-                LayoutOrder.Remove(page);
-                LayoutOrder.AddFirst(page);
+                LayoutOrder.Remove(key);
+                LayoutOrder.AddFirst(key);
                 return kept;
             }
             var task = Task.Run(() =>
             {
                 try
                 {
-                    return MushafRenderer.Build(App.Quran.Database.Page(page), App.Quran.Glyphs, App.Quran.Assets);
+                    var mushafPage = App.Quran.Database.Page(page, edition);
+                    return MushafRenderer.BuildForEdition(mushafPage, edition, colors);
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"building page {page}", e);
+                    Log.Error($"building page {page} ({edition})", e);
                     return null;
                 }
             });
-            Layouts[page] = task;
-            LayoutOrder.AddFirst(page);
+            Layouts[key] = task;
+            LayoutOrder.AddFirst(key);
             // Cache pages around the current spread; MushafRenderer keeps their fonts loaded.
             while (LayoutOrder.Count > MushafRenderer.KeptPages - 2)
             {
@@ -159,13 +183,19 @@ internal sealed class MushafPageView : UserControl
 
     public Task ShowAsync(int page)
     {
-        if (page == _page && _layout != null) return Task.CompletedTask;
+        string edition = MushafEditions.Resolve(App.Settings.Current.MushafEdition);
+        string key = BuildCacheKey(edition, page, _colors);
+        if (page == _page && key == _layoutKey && _layout != null) return Task.CompletedTask;
         _page = page;
+        _layoutKey = key;
         int request = ++_request;
         var loc = Loc.Current;
         _footer = loc.Number(page);
-        _juz = loc.Format("quran_juz_label", loc.Number(QuranDatabase.JuzOfPage(page)));
-        var task = LayoutOf(page);
+        int madaniApprox = MushafEditions.HasOwnPagination(edition)
+            ? Math.Clamp((int)Math.Round((double)page * QuranDatabase.PageCount / MushafEditions.PageCount(edition)), 1, QuranDatabase.PageCount)
+            : page;
+        _juz = loc.Format("quran_juz_label", loc.Number(QuranDatabase.JuzOfPage(madaniApprox)));
+        var task = LayoutOf(edition, page, _colors);
         if (task.IsCompleted)
         {
             Apply(task.Result);
@@ -188,10 +218,15 @@ internal sealed class MushafPageView : UserControl
     {
         _layout = layout;
         _placed = null;
-        var surah = layout?.Page.Lines.SelectMany(l => l.Words).FirstOrDefault(w => w.Surah != null)?.Surah
-                    ?? layout?.Page.Lines.FirstOrDefault(l => l.Surah != null)?.Surah;
+        var firstWord = layout?.Page.Lines.SelectMany(l => l.Words).FirstOrDefault(w => w.Surah != null);
+        var surah = firstWord?.Surah ?? layout?.Page.Lines.FirstOrDefault(l => l.Surah != null)?.Surah;
         _header = surah != null ? App.Quran.Database.Surah(surah.Value).Name : "";
-        AutomationProperties.SetName(this, string.Join(" ", layout?.Page.Lines.SelectMany(l => l.Words).Select(w => w.Text) ?? []));
+        if (firstWord is { Surah: { } sNum, Ayah: { } aNum })
+        {
+            int juz = App.Quran.Database.Ayah(sNum, aNum).Juz;
+            _juz = Loc.Current.Format("quran_juz_label", Loc.Current.Number(juz));
+        }
+        AutomationProperties.SetName(this, string.Join(" ", layout?.Page.Lines.SelectMany(l => l.Words).Where(w => !w.IsMarker).Select(w => w.Text) ?? []));
         _canvas.Invalidate();
     }
 
@@ -256,8 +291,9 @@ internal sealed class MushafPageView : UserControl
     private void DrawStack(CanvasDrawingSession ds, Rect sheet)
     {
         if (_page == 0) return;
-        float share = _side == PageSide.Right ? _page / (float)QuranDatabase.PageCount : (QuranDatabase.PageCount - _page) / (float)QuranDatabase.PageCount;
-        int leaves = (int)Math.Round(1 + 3 * share);
+        float total = MushafEditions.PageCount(App.Settings.Current.MushafEdition);
+        float share = _side == PageSide.Right ? _page / total : (total - _page) / total;
+        int leaves = (int)Math.Round(1 + 3 * Math.Clamp(share, 0f, 1f));
         var edge = Shade(_colors.Paper, _colors.IsDark ? 1.25f : 0.9f);
         var line = Color.FromArgb((byte)(_colors.IsDark ? 70 : 45), _colors.Ink.R, _colors.Ink.G, _colors.Ink.B);
         for (int i = leaves; i >= 1; i--)

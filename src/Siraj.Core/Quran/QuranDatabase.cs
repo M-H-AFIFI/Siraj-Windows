@@ -107,6 +107,22 @@ public sealed class QuranDatabase : IDisposable
 
     public int PageOf(int surah, int ayah) => Ayah(surah, ayah).Page;
 
+    public int PageOf(int surah, int ayah, string? edition)
+    {
+        if (!MushafEditions.HasOwnPagination(edition)) return PageOf(surah, ayah);
+        string dbScript = MushafEditions.DbScriptType(edition);
+        lock (_lock)
+        {
+            using var cmd = Command(
+                "SELECT MIN(pageNumber) FROM quran_mushaf_words WHERE scriptType = $s AND surahNumber = $surah AND ayahNumber = $ayah",
+                ("$s", dbScript), ("$surah", surah), ("$ayah", ayah));
+            var val = cmd.ExecuteScalar();
+            if (val is long p and > 0) return (int)p;
+            if (val is int pi and > 0) return pi;
+        }
+        return Math.Clamp(PageOf(surah, ayah), 1, MushafEditions.PageCount(edition));
+    }
+
     public IReadOnlyList<(int Juz, Ayah First, int Page)> JuzStarts() =>
         JuzBoundaries.Select((b, i) => (i + 1, Ayah(b.Surah, b.Ayah), JuzStartPages[i])).ToList();
 
@@ -132,19 +148,23 @@ public sealed class QuranDatabase : IDisposable
 
     public MushafPage Page(int number, string scriptType = MadaniScript)
     {
+        string edition = MushafEditions.Resolve(scriptType);
+        string dbScript = MushafEditions.DbScriptType(edition);
         lock (_lock)
         {
             var words = new Dictionary<int, List<MushafWord>>();
             using (var wordCmd = Command(
                 "SELECT lineNumber, positionInLine, glyphCode, text, isMarker, surahNumber, ayahNumber, wordPosition FROM quran_mushaf_words " +
-                "WHERE pageNumber = $p AND scriptType = $s ORDER BY lineNumber, positionInLine", ("$p", number), ("$s", scriptType)))
+                "WHERE pageNumber = $p AND scriptType = $s ORDER BY lineNumber, positionInLine", ("$p", number), ("$s", dbScript)))
             using (var reader = wordCmd.ExecuteReader())
             {
                 while (reader.Read())
                 {
                     int line = reader.GetInt32(0);
                     if (!words.TryGetValue(line, out var list)) words[line] = list = [];
-                    list.Add(new MushafWord(reader.GetInt32(1), reader.GetInt32(2), reader.GetString(3), reader.GetInt32(4) != 0,
+                    var text = reader.GetString(3);
+                    bool marker = reader.GetInt32(4) != 0 || QcfGlyphs.IsAyahMarker(text);
+                    list.Add(new MushafWord(reader.GetInt32(1), reader.GetInt32(2), text, marker,
                         reader.IsDBNull(5) ? null : reader.GetInt32(5), reader.IsDBNull(6) ? null : reader.GetInt32(6),
                         reader.IsDBNull(7) ? null : reader.GetInt32(7)));
                 }
@@ -152,7 +172,7 @@ public sealed class QuranDatabase : IDisposable
             var lines = new List<MushafLine>(15);
             using (var lineCmd = Command(
                 "SELECT lineNumber, lineType, isCentered, surahNumber FROM quran_mushaf_lines WHERE pageNumber = $p AND scriptType = $s ORDER BY lineNumber",
-                ("$p", number), ("$s", scriptType)))
+                ("$p", number), ("$s", dbScript)))
             using (var reader = lineCmd.ExecuteReader())
             {
                 while (reader.Read())
@@ -160,16 +180,16 @@ public sealed class QuranDatabase : IDisposable
                     int line = reader.GetInt32(0);
                     var type = reader.GetString(1) switch
                     {
-                        "surah_name" => MushafLineType.SurahName,
-                        "basmallah" => MushafLineType.Basmallah,
+                        "surah_name" or "sura" => MushafLineType.SurahName,
+                        "basmallah" or "bismillah" => MushafLineType.Basmallah,
                         "ayah" => MushafLineType.Ayah,
                         _ => MushafLineType.Empty
                     };
                     lines.Add(new MushafLine(line, type, reader.GetInt32(2) != 0, reader.IsDBNull(3) ? null : reader.GetInt32(3),
-                        words.TryGetValue(line, out var w) ? w : []));
+                        type == MushafLineType.SurahName ? [] : (words.TryGetValue(line, out var w) ? w : [])));
                 }
             }
-            return new MushafPage(number, scriptType, lines);
+            return new MushafPage(number, edition, lines);
         }
     }
 
@@ -197,15 +217,24 @@ public sealed class QuranDatabase : IDisposable
 
     public IReadOnlyList<(int Ayah, long From, long To)> Segments(string reciterId, int surah)
     {
+        if (BundledReciterTimings.Segments(reciterId, surah) is { Count: > 0 } bundled)
+            return bundled;
+
+        List<(int Ayah, long From, long To)> list;
         lock (_lock)
         {
-            var list = new List<(int, long, long)>();
+            list = [];
             using var cmd = Command("SELECT ayahNumber, timestampFrom, timestampTo FROM quran_reciter_segments WHERE reciterId = $r AND surahNumber = $s ORDER BY ayahNumber",
                 ("$r", reciterId), ("$s", surah));
             using var reader = cmd.ExecuteReader();
             while (reader.Read()) list.Add((reader.GetInt32(0), reader.GetInt64(1), reader.GetInt64(2)));
-            return list;
         }
+
+        var surahAyahs = AyahsOf(surah).ToList();
+        if (list.Count > 0 && list.Count == surahAyahs.Count && list[^1].To > list[0].From)
+            return list;
+
+        return BundledReciterTimings.EstimateSegments(surahAyahs, surah, reciterId);
     }
 
     public IReadOnlyList<SearchHit> Search(string query, int limit = 200)

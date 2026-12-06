@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Brushes;
@@ -13,18 +14,30 @@ internal sealed class QcfFace : IDisposable
 {
     private readonly CanvasFontSet _set;
     private readonly Dictionary<char, (int Index, float Advance, Rect Ink)> _glyphs = new();
+    private readonly Dictionary<string, float> _shapedEm = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, (int LayerGlyph, Color? LayerColor)[]>? _colrLayers;
 
+    public string FilePath { get; }
+    public string FamilySpec { get; }
     public CanvasFontFace Face { get; }
     public float Ascent { get; }
     public float Descent { get; }
+    public bool IsColorFont => _colrLayers != null;
 
-    public QcfFace(string path)
+    public QcfFace(string path, bool parseColorTables = false)
     {
+        FilePath = path;
         _set = new CanvasFontSet(new Uri(path));
         if (_set.Fonts.Count == 0) throw new InvalidDataException($"No font in {path}");
         Face = _set.Fonts[0];
         Ascent = Face.Ascent;
         Descent = Face.Descent;
+        string family = Face.FamilyNames.TryGetValue("en-us", out var en)
+            ? en
+            : Face.FamilyNames.Values.FirstOrDefault() ?? "";
+        FamilySpec = string.IsNullOrEmpty(family) ? path : $"{path}#{family}";
+        if (parseColorTables)
+            _colrLayers = TryLoadColrV0(path);
     }
 
     private (int Index, float Advance, Rect Ink) Glyph(char c)
@@ -48,7 +61,31 @@ internal sealed class QcfFace : IDisposable
         return total;
     }
 
+    public float ShapedAdvance(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return 0;
+        lock (_shapedEm)
+        {
+            if (_shapedEm.TryGetValue(text, out float cached)) return cached;
+            const float refSize = 256f;
+            using var fmt = new CanvasTextFormat
+            {
+                FontFamily = FamilySpec,
+                FontSize = refSize,
+                WordWrapping = CanvasWordWrapping.NoWrap,
+                Direction = CanvasTextDirection.RightToLeftThenTopToBottom,
+                Options = CanvasDrawTextOptions.EnableColorFont | CanvasDrawTextOptions.NoPixelSnap,
+            };
+            using var tl = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, fmt, 8192, refSize * 4);
+            float em = (float)(tl.LayoutBoundsIncludingTrailingWhitespace.Width / refSize);
+            return _shapedEm[text] = em;
+        }
+    }
+
     public int Index(char c) => Glyph(c).Index;
+
+    public (int LayerGlyph, Color? LayerColor)[]? ColorLayers(int glyphIndex) =>
+        _colrLayers != null && _colrLayers.TryGetValue(glyphIndex, out var layers) ? layers : null;
 
     public (float Height, float Center) Ink(string glyphs)
     {
@@ -65,21 +102,100 @@ internal sealed class QcfFace : IDisposable
         return ((float)(bottom - top), (float)((top + bottom) / 2 - Ascent));
     }
 
+    private static Dictionary<int, (int LayerGlyph, Color? LayerColor)[]>? TryLoadColrV0(string path)
+    {
+        try
+        {
+            var bytes = File.ReadAllBytes(path);
+            if (!TajweedFontPatch.TryFindTable(bytes, "COLR"u8, out _, out int colrOff, out int colrLen) || colrLen < 14)
+                return null;
+            if (!TajweedFontPatch.TryFindTable(bytes, "CPAL"u8, out _, out int cpalOff, out int cpalLen) || cpalLen < 14)
+                return null;
+
+            ushort colrVer = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(colrOff, 2));
+            ushort numBase = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(colrOff + 2, 2));
+            uint baseOff = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(colrOff + 4, 4));
+            uint layerOff = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(colrOff + 8, 4));
+            ushort numLayers = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(colrOff + 12, 2));
+            if (colrVer != 0 || numBase == 0) return null;
+
+            ushort numEntries = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(cpalOff + 2, 2));
+            ushort numPalettes = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(cpalOff + 4, 2));
+            ushort numColorRecords = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(cpalOff + 6, 2));
+            uint recordsRel = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(cpalOff + 8, 4));
+            if (numPalettes == 0) return null;
+
+            int firstRecord = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(cpalOff + 12, 2));
+            int recordsStart = cpalOff + (int)recordsRel;
+            var palette = new Color[numEntries];
+            for (int e = 0; e < numEntries && firstRecord + e < numColorRecords; e++)
+            {
+                int at = recordsStart + (firstRecord + e) * 4;
+                if (at + 4 > cpalOff + cpalLen) break;
+                palette[e] = Color.FromArgb(bytes[at + 3], bytes[at + 2], bytes[at + 1], bytes[at]);
+            }
+
+            int baseTableAt = colrOff + (int)baseOff;
+            int layerTableAt = colrOff + (int)layerOff;
+            var map = new Dictionary<int, (int LayerGlyph, Color? LayerColor)[]>(numBase);
+            for (int i = 0; i < numBase; i++)
+            {
+                int rec = baseTableAt + i * 6;
+                if (rec + 6 > colrOff + colrLen) break;
+                int baseGlyph = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(rec, 2));
+                int firstLayer = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(rec + 2, 2));
+                int count = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(rec + 4, 2));
+                if (count <= 0 || firstLayer + count > numLayers) continue;
+
+                var layers = new (int LayerGlyph, Color? LayerColor)[count];
+                for (int k = 0; k < count; k++)
+                {
+                    int lrec = layerTableAt + (firstLayer + k) * 4;
+                    int lg = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(lrec, 2));
+                    int palIdx = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(lrec + 2, 2));
+                    Color? col = palIdx == 0xFFFF || palIdx >= palette.Length ? null : palette[palIdx];
+                    layers[k] = (lg, col);
+                }
+                map[baseGlyph] = layers;
+            }
+            return map;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public void Dispose() => _set.Dispose();
 }
 
-internal sealed record PageLayout(MushafPage Page, QcfFace Face, IReadOnlyList<LayoutLine> Lines, float ColumnEm, int FirstLine, int LastLine);
+internal sealed record PageLayout(
+    MushafPage Page,
+    QcfFace Face,
+    IReadOnlyList<LayoutLine> Lines,
+    float ColumnEm,
+    int FirstLine,
+    int LastLine,
+    bool ShapedWords = false,
+    float NaturalGapEm = 0f,
+    float MinGapEm = 0f,
+    float MaxSlotFill = 0.80f,
+    float BaselineDropEm = 0f,
+    string? ShapedBasmalah = null,
+    bool TintMarkers = false);
 
 internal sealed record LayoutLine(MushafLine Line, IReadOnlyList<(MushafWord Word, string Glyphs, float Em, bool IsMarker)> Words, float Em);
 
-internal sealed record PlacedWord(MushafWord Word, string Glyphs, bool IsMarker, float Left, float Right, float Top, float Bottom, float Baseline, float[] GlyphX, float Size);
+internal sealed record PlacedWord(MushafWord Word, string Glyphs, bool IsMarker, float Left, float Right, float Top, float Bottom, float Baseline, float[] GlyphX, float Size, float ScaleX = 1f);
 
-internal sealed record PlacedRun(QcfFace Face, string Glyphs, float[] GlyphX, float Baseline, float Size);
+internal sealed record PlacedRun(QcfFace Face, string Glyphs, float[] GlyphX, float Baseline, float Size, bool Shaped = false);
 
 internal sealed record PlacedPage(IReadOnlyList<PlacedWord> Words, IReadOnlyList<PlacedRun> Ornaments, float Width, float Height);
 
 internal sealed record MushafColors(Color Paper, Color Ink, Color PlayingHighlight, Color SelectedHighlight, bool IsDark)
 {
+    public uint InkArgb => ((uint)Ink.A << 24) | ((uint)Ink.R << 16) | ((uint)Ink.G << 8) | Ink.B;
+
     public static MushafColors For(string theme, string paper, bool appDark, bool black, Color accent)
     {
         bool dark = theme switch { "Dark" => true, "Light" => false, _ => appDark };
@@ -104,26 +220,29 @@ internal sealed record MushafColors(Color Paper, Color Ink, Color PlayingHighlig
 internal static class MushafRenderer
 {
     private const float SideMargin = 0.045f;
-    private const float MaxSlotFill = 0.80f;
+    private const float DefaultMaxSlotFill = 0.80f;
     private const float BasmalahColumnFraction = 0.52f;
+    private const float ShapedBasmalahColumnFraction = 0.62f;
     private const float DecoratedSlotFill = 0.94f;
     private const float BannerColumnFraction = 0.98f;
     private const int NominalLines = 15;
+    private const string ShapedBasmalahText = "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِیْمِ";
+    private const string AmiriBasmalahText = "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ";
 
     public const int KeptPages = 16;
 
-    private static readonly LinkedList<(int Page, QcfFace Face)> Faces = new();
-    private static QcfFace? _basmalah, _banner;
+    private static readonly LinkedList<(string Path, QcfFace Face)> Faces = new();
+    private static QcfFace? _basmalah, _banner, _indopak, _shamarly;
     private static readonly object Gate = new();
 
-    private static QcfFace PageFace(QuranAssets assets, int page)
+    public static QcfFace FaceForPath(string path, bool isColorFont = false)
     {
         lock (Gate)
         {
             var node = Faces.First;
             while (node != null)
             {
-                if (node.Value.Page == page)
+                if (string.Equals(node.Value.Path, path, StringComparison.OrdinalIgnoreCase))
                 {
                     Faces.Remove(node);
                     Faces.AddFirst(node);
@@ -131,8 +250,8 @@ internal static class MushafRenderer
                 }
                 node = node.Next;
             }
-            var face = new QcfFace(assets.PageFont(page));
-            Faces.AddFirst((page, face));
+            var face = new QcfFace(path, parseColorTables: isColorFont);
+            Faces.AddFirst((path, face));
             // Evict oldest page fonts past the cache cap.
             while (Faces.Count > KeptPages)
             {
@@ -155,6 +274,18 @@ internal static class MushafRenderer
             return _banner ??= new QcfFace(AppPaths.Asset("Quran", "quran_surah_header.ttf"));
     }
 
+    public static QcfFace IndopakFace()
+    {
+        lock (Gate)
+            return _indopak ??= new QcfFace(AppPaths.Asset("Quran", "indopak.ttf"));
+    }
+
+    public static QcfFace ShamarlyFace()
+    {
+        lock (Gate)
+            return _shamarly ??= new QcfFace(AppPaths.Asset("Quran", "quran_amiri_quran.ttf"));
+    }
+
     public static void TrimCache()
     {
         lock (Gate)
@@ -165,14 +296,41 @@ internal static class MushafRenderer
             _basmalah = null;
             _banner?.Dispose();
             _banner = null;
+            _indopak?.Dispose();
+            _indopak = null;
+            _shamarly?.Dispose();
+            _shamarly = null;
         }
     }
 
-    public static PageLayout? Build(MushafPage page, QcfGlyphs table, QuranAssets assets)
+    public static PageLayout? Build(MushafPage page, QcfGlyphs table, QuranAssets assets) =>
+        BuildQcf(page, table, assets.PageFont(page.Number), isColorFont: false);
+
+    public static PageLayout? BuildForEdition(MushafPage page, string editionId, MushafColors colors)
     {
+        var resolved = MushafEditions.Resolve(editionId);
+        if (MushafEditions.IsIndopak(resolved))
+            return BuildShaped(page, IndopakFace(), maxSlotFill: 0.62f, baselineDropEm: 0.34f, naturalGapEm: 0.30f, minGapEm: 0.16f, basmalah: ShapedBasmalahText, tintMarkers: true);
+        if (MushafEditions.IsShamarly(resolved))
+            return BuildShaped(page, ShamarlyFace(), maxSlotFill: 0.48f, baselineDropEm: 0.38f, naturalGapEm: 0.28f, minGapEm: 0.15f, basmalah: AmiriBasmalahText, tintMarkers: false);
+
+        if (MushafEditions.UsesV4Fonts(resolved))
+        {
+            string fontPath = App.Quran.ResolvePageFontPath(resolved, page.Number, colors.IsDark, colors.InkArgb);
+            if (!File.Exists(fontPath))
+                return BuildShaped(page, ShamarlyFace(), maxSlotFill: 0.50f, baselineDropEm: 0.38f, naturalGapEm: 0.28f, minGapEm: 0.15f, basmalah: AmiriBasmalahText, tintMarkers: false);
+            return BuildQcf(page, App.Quran.V4Glyphs, fontPath, isColorFont: true);
+        }
+
+        return BuildQcf(page, App.Quran.Glyphs, App.Quran.Assets.PageFont(page.Number), isColorFont: false);
+    }
+
+    private static PageLayout? BuildQcf(MushafPage page, QcfGlyphs table, string fontPath, bool isColorFont)
+    {
+        if (!File.Exists(fontPath)) return null;
         var glyphs = table.GlyphsFor(page);
         if (glyphs == null) return null;
-        var face = PageFace(assets, page.Number);
+        var face = FaceForPath(fontPath, isColorFont);
         int i = 0;
         var lines = new List<LayoutLine>();
         foreach (var line in page.Lines.Where(l => l.Type != MushafLineType.Empty).OrderBy(l => l.LineNumber))
@@ -180,14 +338,65 @@ internal static class MushafRenderer
             var words = line.Words.Select(w =>
             {
                 var g = glyphs[i++];
-                return (w, g, face.Advance(g), QcfGlyphs.IsAyahMarker(w.Text));
+                return (w, g, face.Advance(g), w.IsMarker || QcfGlyphs.IsAyahMarker(w.Text));
             }).ToList();
             lines.Add(new LayoutLine(line, words, words.Sum(w => w.Item3)));
         }
         var full = lines.Where(l => l.Words.Count > 0 && !l.Line.IsCentered).Select(l => l.Em).DefaultIfEmpty(0).Max();
         float column = full > 0 ? full : lines.Where(l => l.Words.Count > 0).Select(l => l.Em).DefaultIfEmpty(0).Max();
-        if (column <= 0) return null;
+        if (column <= 0 || lines.Count == 0) return null;
         return new PageLayout(page, face, lines, column, lines.Min(l => l.Line.LineNumber), lines.Max(l => l.Line.LineNumber));
+    }
+
+    private static PageLayout? BuildShaped(
+        MushafPage page,
+        QcfFace face,
+        float maxSlotFill,
+        float baselineDropEm,
+        float naturalGapEm,
+        float minGapEm,
+        string basmalah,
+        bool tintMarkers)
+    {
+        var ordered = page.Lines.Where(l => l.Type != MushafLineType.Empty).OrderBy(l => l.LineNumber).ToList();
+        if (ordered.Count == 0 || !ordered.Any(l => l.Words.Count > 0 || l.Type is MushafLineType.SurahName or MushafLineType.Basmallah))
+            return null;
+
+        var lines = new List<LayoutLine>(ordered.Count);
+        foreach (var line in ordered)
+        {
+            var words = line.Words.Select(w =>
+            {
+                string clean = w.Text.Trim();
+                bool marker = w.IsMarker || QcfGlyphs.IsAyahMarker(clean);
+                float em = face.ShapedAdvance(clean);
+                return (w, clean, em, marker);
+            }).ToList();
+            lines.Add(new LayoutLine(line, words, words.Sum(w => w.em)));
+        }
+
+        int firstLine = lines.Min(l => l.Line.LineNumber);
+        int lastLine = lines.Max(l => l.Line.LineNumber);
+        var full = lines.Where(l => l.Line.Type == MushafLineType.Ayah && !l.Line.IsCentered && l.Words.Count > 1).ToList();
+        float widest = full.Count > 0
+            ? full.Max(l => l.Em + naturalGapEm * (l.Words.Count - 1))
+            : lines.Where(l => l.Words.Count > 0).Select(l => l.Em + naturalGapEm * Math.Max(0, l.Words.Count - 1)).DefaultIfEmpty(16f).Max();
+        float column = lastLine - firstLine + 1 < NominalLines ? Math.Min(17.5f, Math.Max(10f, widest)) : Math.Clamp(widest, 16.0f, 19.5f);
+
+        return new PageLayout(
+            page,
+            face,
+            lines,
+            column,
+            firstLine,
+            lastLine,
+            ShapedWords: true,
+            NaturalGapEm: naturalGapEm,
+            MinGapEm: minGapEm,
+            MaxSlotFill: maxSlotFill,
+            BaselineDropEm: baselineDropEm,
+            ShapedBasmalah: basmalah,
+            TintMarkers: tintMarkers);
     }
 
     public static PlacedPage Place(PageLayout layout, QuranAssets assets, float width, float height)
@@ -196,7 +405,8 @@ internal static class MushafRenderer
         float column = width - 2 * side;
         int slots = Math.Max(NominalLines, layout.LastLine);
         float slotHeight = height / slots;
-        float size = Math.Min(column / layout.ColumnEm, slotHeight * MaxSlotFill);
+        float maxFill = layout.MaxSlotFill > 0 ? layout.MaxSlotFill : DefaultMaxSlotFill;
+        float size = Math.Min(column / layout.ColumnEm, slotHeight * maxFill);
         float block = layout.ColumnEm * size;
         float columnRight = (width + block) / 2;
         int used = layout.LastLine - layout.FirstLine + 1;
@@ -219,6 +429,13 @@ internal static class MushafRenderer
                 float s = ink.Height > 0 ? Math.Min(block * BannerColumnFraction / em, slotHeight * DecoratedSlotFill / ink.Height) : block * BannerColumnFraction / em;
                 ornaments.Add(new PlacedRun(banner, glyph, [(width - em * s) / 2], slotCenter - ink.Center * s, s));
             }
+            else if (line.Line.Type == MushafLineType.Basmallah && line.Words.Count == 0 && layout.ShapedWords && layout.ShapedBasmalah is { } shapedBsml)
+            {
+                float em = face.ShapedAdvance(shapedBsml);
+                if (em <= 0) continue;
+                float s = Math.Min(block * ShapedBasmalahColumnFraction / em, size);
+                ornaments.Add(new PlacedRun(face, shapedBsml, [(width - em * s) / 2], slotCenter + layout.BaselineDropEm * s, s, Shaped: true));
+            }
             else if (line.Line.Type == MushafLineType.Basmallah && line.Words.Count == 0)
             {
                 var bsml = Basmalah(assets);
@@ -235,6 +452,46 @@ internal static class MushafRenderer
                     xs[k] = x;
                 }
                 ornaments.Add(new PlacedRun(bsml, glyphsText, xs, slotCenter - ink.Center * s, s));
+            }
+            else if (line.Words.Count > 0 && layout.ShapedWords)
+            {
+                int gaps = line.Words.Count - 1;
+                float markerEm = line.Words.Where(w => w.IsMarker).Sum(w => w.Em);
+                float wordEm = Math.Max(0, line.Em - markerEm);
+                float lineSize = size;
+                float stretch = 1f;
+                float gapEm;
+                if (line.Line.IsCentered || gaps == 0 || wordEm <= 0)
+                {
+                    gapEm = layout.NaturalGapEm;
+                }
+                else
+                {
+                    stretch = Math.Clamp((layout.ColumnEm - markerEm - layout.NaturalGapEm * gaps) / wordEm, 0.88f, 1.32f);
+                    float slack = layout.ColumnEm - markerEm - wordEm * stretch;
+                    if (slack >= layout.MinGapEm * gaps)
+                    {
+                        gapEm = slack / gaps;
+                    }
+                    else
+                    {
+                        lineSize = size * layout.ColumnEm / (markerEm + wordEm * stretch + layout.MinGapEm * gaps);
+                        gapEm = layout.MinGapEm;
+                    }
+                }
+                float lineEm = markerEm + wordEm * stretch + gapEm * gaps;
+                float gapPx = gapEm * lineSize;
+                float x = line.Line.IsCentered || gaps == 0 ? (width + lineEm * lineSize) / 2 : columnRight;
+                float baseline = slotCenter + layout.BaselineDropEm * lineSize;
+
+                foreach (var (word, glyphs, wEm, marker) in line.Words)
+                {
+                    float wScale = marker ? 1f : stretch;
+                    float right = x;
+                    float left = right - wEm * wScale * lineSize;
+                    words.Add(new PlacedWord(word, glyphs, marker, left, right, slotTop, slotTop + slotHeight, baseline, [left], lineSize, wScale));
+                    x = left - gapPx;
+                }
             }
             else if (line.Words.Count > 0)
             {
@@ -275,21 +532,140 @@ internal static class MushafRenderer
         if (selected != playing) Highlight(selected, colors.SelectedHighlight);
 
         using var ink = new CanvasSolidColorBrush(ds, colors.Ink);
-        var glyphBuf = new CanvasGlyph[1];
-        foreach (var w in page.Words)
+        Color markerTint = colors.IsDark ? Color.FromArgb(255, 0xD4, 0xAF, 0x37) : Color.FromArgb(255, 0x9E, 0x80, 0x47);
+        using var markerBrush = new CanvasSolidColorBrush(ds, markerTint);
+
+        if (layout.ShapedWords)
         {
-            for (int k = 0; k < w.Glyphs.Length; k++)
+            DrawShapedWords(ds, page, layout, ink, markerBrush);
+            return;
+        }
+
+        Dictionary<Color, CanvasSolidColorBrush>? layerBrushes = layout.Face.IsColorFont ? new() : null;
+        try
+        {
+            var glyphBuf = new CanvasGlyph[1];
+            foreach (var w in page.Words)
             {
-                glyphBuf[0] = new CanvasGlyph { Index = layout.Face.Index(w.Glyphs[k]), Advance = 0 };
-                ds.DrawGlyphRun(new Vector2(w.GlyphX[k], w.Baseline), layout.Face.Face, w.Size, glyphBuf, false, 0, ink);
+                for (int k = 0; k < w.Glyphs.Length; k++)
+                {
+                    DrawSingleGlyph(ds, layout.Face, w.Glyphs[k], w.GlyphX[k], w.Baseline, w.Size, glyphBuf, ink, layerBrushes);
+                }
+            }
+            foreach (var run in page.Ornaments)
+            {
+                for (int k = 0; k < run.Glyphs.Length; k++)
+                {
+                    glyphBuf[0] = new CanvasGlyph { Index = run.Face.Index(run.Glyphs[k]), Advance = 0 };
+                    ds.DrawGlyphRun(new Vector2(run.GlyphX[Math.Min(k, run.GlyphX.Length - 1)], run.Baseline), run.Face.Face, run.Size, glyphBuf, false, 0, ink);
+                }
             }
         }
+        finally
+        {
+            if (layerBrushes != null)
+            {
+                foreach (var b in layerBrushes.Values) b.Dispose();
+            }
+        }
+    }
+
+    internal static void DrawSingleGlyph(
+        CanvasDrawingSession ds,
+        QcfFace face,
+        char ch,
+        float x,
+        float baseline,
+        float size,
+        CanvasGlyph[] glyphBuf,
+        CanvasSolidColorBrush ink,
+        Dictionary<Color, CanvasSolidColorBrush>? layerBrushes)
+    {
+        int glyphIndex = face.Index(ch);
+        if (layerBrushes != null && face.ColorLayers(glyphIndex) is { Length: > 0 } layers)
+        {
+            foreach (var (layerGlyph, layerColor) in layers)
+            {
+                CanvasSolidColorBrush brush = ink;
+                if (layerColor is { } col)
+                {
+                    if (!layerBrushes.TryGetValue(col, out var cached))
+                        layerBrushes[col] = cached = new CanvasSolidColorBrush(ds, col);
+                    brush = cached;
+                }
+                glyphBuf[0] = new CanvasGlyph { Index = layerGlyph, Advance = 0 };
+                ds.DrawGlyphRun(new Vector2(x, baseline), face.Face, size, glyphBuf, false, 0, brush);
+            }
+            return;
+        }
+
+        glyphBuf[0] = new CanvasGlyph { Index = glyphIndex, Advance = 0 };
+        ds.DrawGlyphRun(new Vector2(x, baseline), face.Face, size, glyphBuf, false, 0, ink);
+    }
+
+    private static void DrawShapedWords(
+        CanvasDrawingSession ds,
+        PlacedPage page,
+        PageLayout layout,
+        CanvasSolidColorBrush ink,
+        CanvasSolidColorBrush markerBrush)
+    {
+        var saved = ds.Transform;
+        foreach (var w in page.Words)
+        {
+            using var fmt = new CanvasTextFormat
+            {
+                FontFamily = layout.Face.FamilySpec,
+                FontSize = w.Size,
+                WordWrapping = CanvasWordWrapping.NoWrap,
+                Direction = CanvasTextDirection.RightToLeftThenTopToBottom,
+                Options = CanvasDrawTextOptions.EnableColorFont | CanvasDrawTextOptions.NoPixelSnap,
+            };
+            using var tl = new CanvasTextLayout(ds, w.Glyphs, fmt, 4096, w.Size * 4)
+            {
+                Options = CanvasDrawTextOptions.EnableColorFont | CanvasDrawTextOptions.NoPixelSnap,
+            };
+            float baseOffset = tl.LineMetrics.Length > 0 ? tl.LineMetrics[0].Baseline : w.Size * 0.8f;
+            float drawY = w.Baseline - baseOffset;
+            float naturalW = (float)tl.LayoutBoundsIncludingTrailingWhitespace.Width;
+            float drawX = w.Right - naturalW;
+            if (Math.Abs(w.ScaleX - 1f) > 0.004f)
+            {
+                ds.Transform = Matrix3x2.CreateScale(w.ScaleX, 1f, new Vector2(w.Right, w.Baseline)) * saved;
+            }
+            ds.DrawTextLayout(tl, drawX, drawY, layout.TintMarkers && w.IsMarker ? markerBrush : ink);
+            if (Math.Abs(w.ScaleX - 1f) > 0.004f)
+                ds.Transform = saved;
+        }
+
+        var glyphBuf = new CanvasGlyph[1];
         foreach (var run in page.Ornaments)
         {
-            for (int k = 0; k < run.Glyphs.Length; k++)
+            if (run.Shaped)
             {
-                glyphBuf[0] = new CanvasGlyph { Index = run.Face.Index(run.Glyphs[k]), Advance = 0 };
-                ds.DrawGlyphRun(new Vector2(run.GlyphX[Math.Min(k, run.GlyphX.Length - 1)], run.Baseline), run.Face.Face, run.Size, glyphBuf, false, 0, ink);
+                using var fmt = new CanvasTextFormat
+                {
+                    FontFamily = run.Face.FamilySpec,
+                    FontSize = run.Size,
+                    WordWrapping = CanvasWordWrapping.NoWrap,
+                    Direction = CanvasTextDirection.RightToLeftThenTopToBottom,
+                    Options = CanvasDrawTextOptions.EnableColorFont | CanvasDrawTextOptions.NoPixelSnap,
+                };
+                using var tl = new CanvasTextLayout(ds, run.Glyphs, fmt, 4096, run.Size * 4)
+                {
+                    Options = CanvasDrawTextOptions.EnableColorFont | CanvasDrawTextOptions.NoPixelSnap,
+                };
+                float baseOffset = tl.LineMetrics.Length > 0 ? tl.LineMetrics[0].Baseline : run.Size * 0.8f;
+                float naturalW = (float)tl.LayoutBoundsIncludingTrailingWhitespace.Width;
+                ds.DrawTextLayout(tl, (page.Width - naturalW) / 2f, run.Baseline - baseOffset, ink);
+            }
+            else
+            {
+                for (int k = 0; k < run.Glyphs.Length; k++)
+                {
+                    glyphBuf[0] = new CanvasGlyph { Index = run.Face.Index(run.Glyphs[k]), Advance = 0 };
+                    ds.DrawGlyphRun(new Vector2(run.GlyphX[Math.Min(k, run.GlyphX.Length - 1)], run.Baseline), run.Face.Face, run.Size, glyphBuf, false, 0, ink);
+                }
             }
         }
     }

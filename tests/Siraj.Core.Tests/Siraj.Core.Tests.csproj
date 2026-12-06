@@ -18,5 +18,7 @@
   <ItemGroup>
     <None Include="..\reference\*.csv;..\reference\*.csv.gz" LinkBase="reference" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\Siraj.App\Assets\Quran\qcf_v1_glyphs.txt" Link="reference\qcf_v1_glyphs.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\Siraj.App\Assets\Quran\qcf_v4_glyphs.txt" Link="reference\qcf_v4_glyphs.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\Siraj.App\Assets\Quran\QCF4_P001.ttf" Link="reference\QCF4_P001.ttf" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

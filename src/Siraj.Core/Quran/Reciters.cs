@@ -11,6 +11,11 @@ public sealed record Reciter(
     string? Style, string? StyleAr, string? StyleUr, string? StyleTr,
     ReciterMode Mode, string? EveryAyahFolder, string? SurahServer, string Riwayah)
 {
+    public bool IsTeacher =>
+        Style?.Contains("Teacher", StringComparison.OrdinalIgnoreCase) == true ||
+        Style?.Contains("Muallim", StringComparison.OrdinalIgnoreCase) == true ||
+        Riwayah.Contains("معلم", StringComparison.Ordinal);
+
     public string Name(string language) => language switch
     {
         "ar" => NameAr,
@@ -31,6 +36,8 @@ public sealed record Reciter(
 public static partial class Reciters
 {
     public const string DefaultId = "ar.alafasy";
+
+    public static IReadOnlyList<Reciter> Teachers { get; } = All.Where(r => r.IsTeacher).ToList();
 
     public static Reciter Find(string? id) => All.FirstOrDefault(r => r.Id == id) ?? All[0];
 

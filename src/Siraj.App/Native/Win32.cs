@@ -443,6 +443,26 @@ internal static partial class Win32
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool K32EmptyWorkingSet(IntPtr process);
 
+    private const uint ES_CONTINUOUS = 0x80000000;
+    private const uint ES_SYSTEM_REQUIRED = 0x00000001;
+    private const uint ES_DISPLAY_REQUIRED = 0x00000002;
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint SetThreadExecutionState(uint esFlags);
+
+    internal static void SetKeepDisplayAwake(bool awake)
+    {
+        try
+        {
+            SetThreadExecutionState(awake
+                ? ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
+                : ES_CONTINUOUS);
+        }
+        catch
+        {
+        }
+    }
+
     public static void EmptyWorkingSet()
     {
         try

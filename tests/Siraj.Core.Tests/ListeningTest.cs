@@ -18,7 +18,7 @@ public class ListeningTest
             Assert.False(string.IsNullOrWhiteSpace(s.Name("en")));
         });
 
-        Assert.Equal(75, ListeningLibrary.AllReciters.Count);
+        Assert.Equal(76, ListeningLibrary.AllReciters.Count);
         Assert.Equal(12, ListeningLibrary.AmbientSounds.Count);
         Assert.Single(ListeningLibrary.RareCollections);
         Assert.Equal(13, ListeningLibrary.RareCollections[0].Tracks.Count);

@@ -117,6 +117,7 @@ public static class ListeningLibrary
         ["ar.abdulbasitmujawwad"] = "reciter_abdulbasit.jpg",
         ["ar.abdulbasitwarsh"] = "reciter_abdulbasit.jpg",
         ["ar.husary"] = "reciter_husary.jpg",
+        ["ar.husarykids"] = "reciter_husary.jpg",
         ["ar.husarymujawwad"] = "reciter_husary.jpg",
         ["ar.husarywarsh"] = "reciter_husary.jpg",
         ["ar.husaryqalun"] = "reciter_husary.jpg",
