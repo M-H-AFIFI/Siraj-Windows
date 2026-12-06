@@ -40,25 +40,25 @@
             <theme:SirajGlassBrush x:Key="SirajGlassElevatedBrush" Role="Elevated" />
             <theme:SirajGlassBrush x:Key="SirajGlassPillBrush" Role="Pill" />
             <LinearGradientBrush x:Key="SirajGlassBorderBrush" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#FAFFFFFF" Offset="0" />
-                <GradientStop Color="#D1FFFFFF" Offset="0.22" />
-                <GradientStop Color="#6BFFFFFF" Offset="0.50" />
-                <GradientStop Color="#29059669" Offset="0.78" />
-                <GradientStop Color="#42059669" Offset="1" />
+                <GradientStop Color="#78FFFFFF" Offset="0" />
+                <GradientStop Color="#48FFFFFF" Offset="0.22" />
+                <GradientStop Color="#24FFFFFF" Offset="0.50" />
+                <GradientStop Color="#18059669" Offset="0.78" />
+                <GradientStop Color="#24059669" Offset="1" />
             </LinearGradientBrush>
             <SolidColorBrush x:Key="SirajGlassCardHoverBrush" Color="#E0FFFFFF" />
-            <SolidColorBrush x:Key="SirajPrimarySoftBrush" Color="#1F059669" />
-            <SolidColorBrush x:Key="SirajPrimaryBorderBrush" Color="#47059669" />
-            <SolidColorBrush x:Key="SirajGoldSoftBrush" Color="#24D4AF37" />
-            <SolidColorBrush x:Key="SirajDividerBrush" Color="#1F059669" />
+            <SolidColorBrush x:Key="SirajPrimarySoftBrush" Color="#1C059669" />
+            <SolidColorBrush x:Key="SirajPrimaryBorderBrush" Color="#38059669" />
+            <SolidColorBrush x:Key="SirajGoldSoftBrush" Color="#20D4AF37" />
+            <SolidColorBrush x:Key="SirajDividerBrush" Color="#16059669" />
 
             <FontFamily x:Key="SirajFont">ms-appx:///Assets/Fonts/Outfit.ttf#Outfit, Segoe UI Variable Text, Segoe UI</FontFamily>
             <FontFamily x:Key="SirajArabicFont">ms-appx:///Assets/Quran/quran_amiri.ttf#Amiri</FontFamily>
             <FontFamily x:Key="SirajQuranFont">ms-appx:///Assets/Quran/quran_digitalkhatt_v2.otf#DigitalKhatt New Madina</FontFamily>
 
-            <x:Double x:Key="SirajCardRadiusValue">24</x:Double>
-            <CornerRadius x:Key="SirajCardRadius">24</CornerRadius>
-            <CornerRadius x:Key="SirajRowRadius">16</CornerRadius>
+            <x:Double x:Key="SirajCardRadiusValue">20</x:Double>
+            <CornerRadius x:Key="SirajCardRadius">20</CornerRadius>
+            <CornerRadius x:Key="SirajRowRadius">13</CornerRadius>
 
             <Style x:Key="SirajCard" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource SirajGlassCardBrush}" />
@@ -70,15 +70,15 @@
 
             <Style x:Key="SirajTitle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource SirajFont}" />
-                <Setter Property="FontSize" Value="28" />
-                <Setter Property="FontWeight" Value="Bold" />
+                <Setter Property="FontSize" Value="26" />
+                <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{ThemeResource SirajOnSurfaceBrush}" />
             </Style>
 
             <Style x:Key="SirajHeading" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource SirajFont}" />
-                <Setter Property="FontSize" Value="17" />
-                <Setter Property="FontWeight" Value="Bold" />
+                <Setter Property="FontSize" Value="16" />
+                <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{ThemeResource SirajOnSurfaceBrush}" />
             </Style>
 
@@ -91,29 +91,29 @@
 
             <Style x:Key="SirajCaption" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource SirajFont}" />
-                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontSize" Value="12.5" />
                 <Setter Property="TextWrapping" Value="Wrap" />
                 <Setter Property="Foreground" Value="{ThemeResource SirajOnSurfaceVariantBrush}" />
             </Style>
 
             <Style x:Key="SirajSectionHeader" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource SirajFont}" />
-                <Setter Property="FontSize" Value="14.5" />
-                <Setter Property="FontWeight" Value="Bold" />
-                <Setter Property="Margin" Value="4,22,4,8" />
-                <Setter Property="Foreground" Value="{ThemeResource SirajPrimaryBrush}" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Margin" Value="6,18,6,6" />
+                <Setter Property="Foreground" Value="{ThemeResource SirajOnSurfaceVariantBrush}" />
             </Style>
 
             <Style x:Key="SirajPrimaryButton" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
-                <Setter Property="CornerRadius" Value="16" />
-                <Setter Property="Padding" Value="20,10" />
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="Padding" Value="18,9" />
                 <Setter Property="FontFamily" Value="{StaticResource SirajFont}" />
                 <Setter Property="FontWeight" Value="SemiBold" />
             </Style>
 
             <Style x:Key="SirajButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
-                <Setter Property="CornerRadius" Value="14" />
-                <Setter Property="Padding" Value="16,8" />
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="Padding" Value="15,8" />
                 <Setter Property="FontFamily" Value="{StaticResource SirajFont}" />
             </Style>
         </ResourceDictionary>

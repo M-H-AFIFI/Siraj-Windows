@@ -19,28 +19,60 @@
             <ColumnDefinition x:Name="SideColumn" Width="0" />
         </Grid.ColumnDefinitions>
 
-        <Border Grid.ColumnSpan="2" Margin="16,6,16,8" CornerRadius="20" Padding="12,8,12,8"
-                Background="{ThemeResource SirajGlassElevatedBrush}" BorderBrush="{ThemeResource SirajGlassBorderBrush}" BorderThickness="1">
+        <Border Grid.ColumnSpan="2" MaxWidth="980" HorizontalAlignment="Stretch" Margin="20,6,20,6"
+                CornerRadius="18" Padding="10,7,12,7"
+                Background="{ThemeResource SirajGlassElevatedBrush}"
+                BorderBrush="{ThemeResource SirajGlassBorderBrush}" BorderThickness="1">
             <Grid ColumnSpacing="10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Button x:Name="BackButton" Style="{StaticResource SirajButton}" Click="OnBack" Padding="10,6" CornerRadius="14">
+
+                <Button x:Name="BackButton" Click="OnBack" Width="36" Height="36" Padding="0" CornerRadius="12"
+                        Background="Transparent" BorderThickness="0">
                     <controls:SirajVectorIcon x:Name="BackIcon" IconKey="arrow_back" Width="18" Height="18" Brush="{ThemeResource SirajOnSurfaceBrush}" />
                 </Button>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
-                    <TextBlock x:Name="TitleText" Style="{StaticResource SirajHeading}" FontSize="18" />
-                    <TextBlock x:Name="SubtitleText" Style="{StaticResource SirajCaption}" />
-                </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <NumberBox x:Name="PageBox" Minimum="1" Maximum="604" Width="110" SpinButtonPlacementMode="Compact" ValueChanged="OnPageBox" />
-                    <ToggleButton x:Name="SpreadToggle" Style="{StaticResource DefaultToggleButtonStyle}" CornerRadius="12" Click="OnSpread">
-                        <controls:SirajVectorIcon IconKey="menu_book" Width="18" Height="18" Brush="{ThemeResource SirajOnSurfaceBrush}" />
+
+                <Button x:Name="HeaderJumpButton" Grid.Column="1" HorizontalAlignment="Left" Padding="10,4,10,4"
+                        CornerRadius="11" Background="Transparent" BorderThickness="0" UseSystemFocusVisuals="False">
+                    <StackPanel Spacing="0">
+                        <TextBlock x:Name="TitleText" Style="{StaticResource SirajHeading}" FontSize="16" />
+                        <TextBlock x:Name="SubtitleText" Style="{StaticResource SirajCaption}" FontSize="12" />
+                    </StackPanel>
+                </Button>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button x:Name="TajweedKeyButton" Visibility="Collapsed" Padding="11,6,11,6" CornerRadius="11"
+                            Background="{ThemeResource SirajPrimarySoftBrush}" BorderThickness="0">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Ellipse Width="8" Height="8" Fill="{ThemeResource SirajPrimaryBrush}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="TajweedKeyLabel" Style="{StaticResource SirajCaption}" FontSize="12"
+                                       FontWeight="SemiBold" Foreground="{ThemeResource SirajPrimaryBrush}" />
+                        </StackPanel>
+                    </Button>
+
+                    <DropDownButton x:Name="EditionButton" CornerRadius="11" Padding="11,6,9,6">
+                        <TextBlock x:Name="EditionLabel" Style="{StaticResource SirajCaption}" FontSize="12.5"
+                                   FontWeight="SemiBold" Foreground="{ThemeResource SirajOnSurfaceBrush}" />
+                        <DropDownButton.Flyout>
+                            <MenuFlyout x:Name="EditionMenu" Placement="BottomEdgeAlignedRight" />
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+
+                    <ToggleButton x:Name="AutoScrollToggle" Style="{StaticResource DefaultToggleButtonStyle}"
+                                  Width="36" Height="34" Padding="0" CornerRadius="11" Click="OnAutoScrollToggle">
+                        <controls:SirajVectorIcon IconKey="schedule" Width="17" Height="17" Brush="{ThemeResource SirajOnSurfaceBrush}" />
                     </ToggleButton>
-                    <DropDownButton x:Name="PaperButton" CornerRadius="12">
-                        <controls:SirajVectorIcon IconKey="palette" Width="18" Height="18" Brush="{ThemeResource SirajOnSurfaceBrush}" />
+
+                    <ToggleButton x:Name="SpreadToggle" Style="{StaticResource DefaultToggleButtonStyle}"
+                                  Width="36" Height="34" Padding="0" CornerRadius="11" Click="OnSpread">
+                        <controls:SirajVectorIcon IconKey="menu_book" Width="17" Height="17" Brush="{ThemeResource SirajOnSurfaceBrush}" />
+                    </ToggleButton>
+
+                    <DropDownButton x:Name="PaperButton" Height="34" Padding="9,0,7,0" CornerRadius="11">
+                        <controls:SirajVectorIcon IconKey="palette" Width="17" Height="17" Brush="{ThemeResource SirajOnSurfaceBrush}" />
                         <DropDownButton.Flyout>
                             <MenuFlyout x:Name="PaperMenu" Placement="BottomEdgeAlignedRight" />
                         </DropDownButton.Flyout>
@@ -50,7 +82,7 @@
         </Border>
 
         <!-- Odd page on the right (RTL Mushaf layout); TurnLayer draws the page-turn overlay. -->
-        <Grid x:Name="Pages" Grid.Row="1" Padding="16,0,16,8" FlowDirection="LeftToRight" Background="Transparent"
+        <Grid x:Name="Pages" Grid.Row="1" Padding="16,0,16,6" FlowDirection="LeftToRight" Background="Transparent"
               PointerWheelChanged="OnWheel" PointerPressed="OnPagesPressed" PointerMoved="OnPagesMoved"
               PointerReleased="OnPagesReleased" PointerCanceled="OnPagesReleased" PointerCaptureLost="OnPagesReleased">
             <StackPanel x:Name="Spread" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="0">
@@ -58,28 +90,65 @@
                 <quran:MushafPageView x:Name="RightPage" />
             </StackPanel>
             <canvas:CanvasControl x:Name="TurnLayer" Draw="OnTurnDraw" ClearColor="Transparent" IsHitTestVisible="False" Visibility="Collapsed" />
+
+            <Border x:Name="FontsCard" Style="{StaticResource SirajCard}" MaxWidth="430" Padding="24,22"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Name="FontsTitle" Style="{StaticResource SirajHeading}" FontSize="18" TextAlignment="Center" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="FontsDesc" Style="{StaticResource SirajCaption}" TextAlignment="Center" HorizontalAlignment="Center" />
+                    <ProgressBar x:Name="FontsBar" Minimum="0" Maximum="1" Visibility="Collapsed" />
+                    <Button x:Name="FontsDownloadBtn" Style="{StaticResource SirajPrimaryButton}" HorizontalAlignment="Center" Click="OnDownloadFonts" />
+                </StackPanel>
+            </Border>
+
+            <Border x:Name="AutoScrollDock" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                    Margin="0,0,0,8" Padding="10,6,10,6" CornerRadius="18"
+                    Background="{ThemeResource SirajGlassElevatedBrush}"
+                    BorderBrush="{ThemeResource SirajGlassBorderBrush}" BorderThickness="1">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Grid Width="34" Height="34">
+                        <controls:Ring x:Name="AutoScrollRing" Width="34" Height="34" Thickness="3" />
+                        <Button x:Name="AutoScrollPlayBtn" Click="OnAutoScrollPlayPause" Width="28" Height="28" Padding="0"
+                                CornerRadius="14" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Background="{ThemeResource SirajPrimarySoftBrush}" BorderThickness="0">
+                            <controls:SirajVectorIcon x:Name="AutoScrollPlayIcon" IconKey="play" Width="14" Height="14"
+                                                      Brush="{ThemeResource SirajPrimaryBrush}" />
+                        </Button>
+                    </Grid>
+                    <TextBlock x:Name="AutoScrollStatus" Style="{StaticResource SirajCaption}" FontSize="12.5"
+                               FontWeight="Medium" VerticalAlignment="Center" MinWidth="118" />
+                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <Button x:Name="PaceSlowerBtn" Content="-" Click="OnPaceSlower" Width="26" Height="26" Padding="0"
+                                CornerRadius="8" Background="{ThemeResource SirajSurfaceContainerHighBrush}" BorderThickness="0" />
+                        <TextBlock x:Name="PaceText" Style="{StaticResource SirajCaption}" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource SirajOnSurfaceBrush}" VerticalAlignment="Center" MinWidth="38" TextAlignment="Center" />
+                        <Button x:Name="PaceFasterBtn" Content="+" Click="OnPaceFaster" Width="26" Height="26" Padding="0"
+                                CornerRadius="8" Background="{ThemeResource SirajSurfaceContainerHighBrush}" BorderThickness="0" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
         </Grid>
 
-        <Border x:Name="Side" Grid.Row="1" Grid.Column="1" Style="{StaticResource SirajCard}" Margin="0,0,16,8" Padding="0" Visibility="Collapsed">
+        <Border x:Name="Side" Grid.Row="1" Grid.Column="1" Style="{StaticResource SirajCard}" Margin="0,0,20,6" Padding="0" Visibility="Collapsed">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <Grid Padding="18,14,10,6">
+                <Grid Padding="18,14,10,8">
                     <TextBlock x:Name="SideTitle" Style="{StaticResource SirajHeading}" VerticalAlignment="Center" />
                     <Button x:Name="CloseSideButton" HorizontalAlignment="Right" Click="OnCloseSide" Padding="8,6" Background="Transparent" BorderThickness="0">
                         <controls:SirajVectorIcon IconKey="close" Width="16" Height="16" Brush="{ThemeResource SirajOnSurfaceVariantBrush}" />
                     </Button>
                 </Grid>
-                <ScrollViewer Grid.Row="1" Padding="18,0,18,0">
-                    <StackPanel Spacing="12" Padding="0,0,0,12">
-                        <TextBlock x:Name="AyahText" FontFamily="ms-appx:///Assets/Quran/quran_digitalkhatt_v2.otf#DigitalKhatt New Madina"
-                                   FontSize="26" TextWrapping="Wrap" FlowDirection="RightToLeft" LineHeight="58"
-                                   Foreground="{ThemeResource SirajOnSurfaceBrush}" IsTextSelectionEnabled="True" />
+                <Border Height="1" Background="{ThemeResource SirajDividerBrush}" Margin="18,0,18,8" VerticalAlignment="Bottom" />
+                <ScrollViewer Grid.Row="1" Padding="18,4,18,0">
+                    <StackPanel Spacing="14" Padding="0,0,0,14">
+                        <quran:MushafVerseView x:Name="AyahVerseView" GlyphFontSize="25" Alignment="Right" />
+                        <Border Height="1" Background="{ThemeResource SirajDividerBrush}" Opacity="0.6" />
                         <TextBlock x:Name="TafsirTitle" Style="{StaticResource SirajCaption}" FontWeight="SemiBold" />
-                        <TextBlock x:Name="TafsirText" Style="{StaticResource SirajBody}" FlowDirection="RightToLeft" FontSize="15" LineHeight="26" IsTextSelectionEnabled="True" />
+                        <TextBlock x:Name="TafsirText" Style="{StaticResource SirajBody}" FlowDirection="RightToLeft" FontSize="14.5" LineHeight="26" IsTextSelectionEnabled="True" />
                     </StackPanel>
                 </ScrollViewer>
                 <Grid Grid.Row="2" Padding="18,8,18,16" ColumnSpacing="8" RowSpacing="8">
@@ -98,33 +167,54 @@
             </Grid>
         </Border>
 
-        <Border Grid.Row="2" Grid.ColumnSpan="2" Margin="16,0,16,12" CornerRadius="22" Padding="14,9"
-                Background="{ThemeResource SirajGlassElevatedBrush}" BorderBrush="{ThemeResource SirajGlassBorderBrush}" BorderThickness="1">
-            <Grid ColumnSpacing="10">
+        <Border Grid.Row="2" Grid.ColumnSpan="2" MaxWidth="980" HorizontalAlignment="Stretch" Margin="20,0,20,12"
+                CornerRadius="20" Padding="12,8,12,8"
+                Background="{ThemeResource SirajGlassElevatedBrush}"
+                BorderBrush="{ThemeResource SirajGlassBorderBrush}" BorderThickness="1">
+            <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+
                 <StackPanel Orientation="Horizontal" Spacing="6" FlowDirection="LeftToRight" VerticalAlignment="Center">
-                    <Button x:Name="PreviousButton" Click="OnPrevious" Padding="10,8" CornerRadius="14">
-                        <controls:SirajVectorIcon IconKey="skip_previous" Width="18" Height="18" Brush="{ThemeResource SirajOnSurfaceBrush}" />
+                    <Button x:Name="PreviousButton" Click="OnPrevious" Width="34" Height="34" Padding="0" CornerRadius="17"
+                            Background="Transparent" BorderThickness="0">
+                        <controls:SirajVectorIcon IconKey="skip_previous" Width="17" Height="17" Brush="{ThemeResource SirajOnSurfaceBrush}" />
                     </Button>
-                    <Button x:Name="PlayButton" Click="OnPlay" Style="{StaticResource AccentButtonStyle}" Padding="14,8" CornerRadius="18">
-                        <controls:SirajVectorIcon x:Name="PlayIcon" IconKey="play" Width="18" Height="18" Brush="{ThemeResource SirajOnPrimaryBrush}" />
+                    <Button x:Name="PlayButton" Click="OnPlay" Style="{StaticResource AccentButtonStyle}" Width="40" Height="36" Padding="0" CornerRadius="18">
+                        <controls:SirajVectorIcon x:Name="PlayIcon" IconKey="play" Width="17" Height="17" Brush="{ThemeResource SirajOnPrimaryBrush}" />
                     </Button>
-                    <Button x:Name="NextButton" Click="OnNext" Padding="10,8" CornerRadius="14">
-                        <controls:SirajVectorIcon IconKey="skip_next" Width="18" Height="18" Brush="{ThemeResource SirajOnSurfaceBrush}" />
+                    <Button x:Name="NextButton" Click="OnNext" Width="34" Height="34" Padding="0" CornerRadius="17"
+                            Background="Transparent" BorderThickness="0">
+                        <controls:SirajVectorIcon IconKey="skip_next" Width="17" Height="17" Brush="{ThemeResource SirajOnSurfaceBrush}" />
                     </Button>
-                    <Button x:Name="StopButton" Click="OnStop" Padding="10,8" CornerRadius="14">
-                        <controls:SirajVectorIcon IconKey="stop" Width="18" Height="18" Brush="{ThemeResource SirajOnSurfaceBrush}" />
+                    <Button x:Name="StopButton" Click="OnStop" Width="34" Height="34" Padding="0" CornerRadius="17"
+                            Background="Transparent" BorderThickness="0" Visibility="Collapsed">
+                        <controls:SirajVectorIcon IconKey="stop" Width="16" Height="16" Brush="{ThemeResource SirajOnSurfaceVariantBrush}" />
                     </Button>
                 </StackPanel>
-                <TextBlock x:Name="NowText" Grid.Column="1" Style="{StaticResource SirajCaption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <CheckBox x:Name="ContinuousBox" Click="OnContinuous" MinWidth="0" />
-                    <ContentControl x:Name="ReciterAvatarSlot" VerticalAlignment="Center" />
-                    <ComboBox x:Name="ReciterBox" Width="240" SelectionChanged="OnReciter" />
+
+                <TextBlock x:Name="NowText" Grid.Column="1" Style="{StaticResource SirajCaption}" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <DropDownButton x:Name="ReciterButton" CornerRadius="14" Padding="8,4,10,4" Background="{ThemeResource SirajGlassPillBrush}" BorderThickness="0">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <ContentControl x:Name="ReciterAvatarSlot" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ReciterNameText" Style="{StaticResource SirajCaption}" FontSize="12.5" FontWeight="SemiBold"
+                                       Foreground="{ThemeResource SirajOnSurfaceBrush}" MaxWidth="175" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <DropDownButton.Flyout>
+                            <MenuFlyout x:Name="ReciterMenu" Placement="TopEdgeAlignedRight" />
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+
+                    <Button x:Name="OptionsButton" Width="34" Height="34" Padding="0" CornerRadius="11"
+                            Background="Transparent" BorderThickness="0">
+                        <controls:SirajVectorIcon IconKey="tune" Width="17" Height="17" Brush="{ThemeResource SirajOnSurfaceVariantBrush}" />
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>

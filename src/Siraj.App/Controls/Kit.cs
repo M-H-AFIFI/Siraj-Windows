@@ -309,6 +309,12 @@ internal static class Kit
         };
     }
 
+    public static TextBlock Tabular(TextBlock tb)
+    {
+        Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(tb, FontNumeralAlignment.Tabular);
+        return tb;
+    }
+
     public static TextBlock Text(string text, string style = "SirajBody", double? size = null, bool bold = false, Brush? brush = null)
     {
         var t = Ui.Text(text, style);
@@ -377,13 +383,13 @@ internal static class Kit
     }
 
     public static Button CardButton(UIElement content, Action click, string? name = null, string background = "SirajGlassCardBrush",
-        Thickness? padding = null)
+        Thickness? padding = null, bool subtle = false)
     {
         var bg = Clone(background);
-        var border = Clone("SirajGlassBorderBrush");
+        var border = subtle ? new SolidColorBrush(Microsoft.UI.Colors.Transparent) : Clone("SirajGlassBorderBrush");
         var button = new Button
         {
-            Content = content, Background = bg, BorderBrush = border, BorderThickness = new Thickness(1),
+            Content = content, Background = bg, BorderBrush = border, BorderThickness = new Thickness(subtle ? 0 : 1),
             CornerRadius = (CornerRadius)R["SirajCardRadius"], Padding = padding ?? new Thickness(18, 16, 18, 16),
             HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
@@ -394,8 +400,8 @@ internal static class Kit
         button.Resources["ButtonBackgroundPointerOver"] = Clone("SirajGlassCardHoverBrush");
         button.Resources["ButtonBackgroundPressed"] = Clone("SirajPrimarySoftBrush");
         button.Resources["ButtonBorderBrush"] = Clone(border);
-        button.Resources["ButtonBorderBrushPointerOver"] = Clone("SirajPrimaryBorderBrush");
-        button.Resources["ButtonBorderBrushPressed"] = Clone("SirajPrimaryBrush");
+        button.Resources["ButtonBorderBrushPointerOver"] = subtle ? new SolidColorBrush(Microsoft.UI.Colors.Transparent) : Clone("SirajPrimaryBorderBrush");
+        button.Resources["ButtonBorderBrushPressed"] = subtle ? new SolidColorBrush(Microsoft.UI.Colors.Transparent) : Clone("SirajPrimaryBrush");
         button.Resources["ButtonForegroundPointerOver"] = Clone("SirajOnSurfaceBrush");
         button.Resources["ButtonForegroundPressed"] = Clone("SirajOnSurfaceBrush");
         if (name != null) AutomationProperties.SetName(button, name);
@@ -571,7 +577,7 @@ internal static class Kit
         var loc = Loc.Current;
         var dialog = new ContentDialog
         {
-            XamlRoot = root, Title = title, Content = message, PrimaryButtonText = yes, CloseButtonText = loc["adhkar_cancel"],
+            XamlRoot = root, Title = title, Content = message, PrimaryButtonText = yes, CloseButtonText = loc["settings_cancel"],
             DefaultButton = ContentDialogButton.Close,
             FlowDirection = loc.IsRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
         };
@@ -637,8 +643,8 @@ internal sealed class Ring : Grid
     private double _shown;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _anim;
 
-    public double Thickness { get; init; } = 10;
-    public bool Smooth { get; init; }
+    public double Thickness { get; set; } = 10;
+    public bool Smooth { get; set; }
 
     public Ring()
     {

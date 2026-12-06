@@ -15,7 +15,7 @@
 
             <Grid x:Name="TitleBar" Grid.Row="0" Padding="18,0,144,0" Background="Transparent" FlowDirection="LeftToRight">
                 <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-                    <Image Source="ms-appx:///Assets/Siraj.png" Width="17" Height="17" />
+                    <Image Source="ms-appx:///Assets/Siraj.png" Width="16" Height="16" />
                     <TextBlock x:Name="TitleText" Text="Siraj" FontFamily="{StaticResource SirajFont}" FontSize="12.5"
                                FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{ThemeResource SirajOnSurfaceVariantBrush}" />
                 </StackPanel>
@@ -27,8 +27,8 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <Border x:Name="NavDock" Grid.Column="0" Margin="14,4,8,16" Padding="10,14,10,12"
-                        CornerRadius="26" Width="216"
+                <Border x:Name="NavDock" Grid.Column="0" Margin="14,2,8,16" Padding="10,12,10,12"
+                        CornerRadius="20" Width="212"
                         Background="{ThemeResource SirajGlassElevatedBrush}"
                         BorderBrush="{ThemeResource SirajGlassBorderBrush}"
                         BorderThickness="1">
@@ -39,35 +39,41 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <Grid x:Name="BrandHeader" Padding="8,4,8,16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Border x:Name="BrandBadge" Width="38" Height="38" CornerRadius="13"
-                                    Background="{ThemeResource SirajPrimaryBrush}" />
-                            <StackPanel x:Name="BrandLabels" Grid.Column="1" VerticalAlignment="Center" Margin="11,0,0,0" Spacing="0">
-                                <TextBlock x:Name="BrandTitle" Text="Siraj" FontFamily="{StaticResource SirajFont}"
-                                           FontSize="16" FontWeight="Bold" Foreground="{ThemeResource SirajPrimaryBrush}" />
-                                <TextBlock x:Name="BrandSub" FontFamily="{StaticResource SirajFont}"
-                                           FontSize="11" Foreground="{ThemeResource SirajOnSurfaceVariantBrush}"
-                                           TextTrimming="CharacterEllipsis" MaxLines="1" />
-                            </StackPanel>
-                        </Grid>
+                        <Button x:Name="LocationPill" Grid.Row="0" Margin="0,0,0,12" Padding="10,8,10,8"
+                                CornerRadius="13" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                Background="{ThemeResource SirajGlassPillBrush}" BorderThickness="0"
+                                UseSystemFocusVisuals="False">
+                            <Grid ColumnSpacing="9">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <controls:SirajVectorIcon IconKey="location_on" Width="16" Height="16"
+                                                          Brush="{ThemeResource SirajPrimaryBrush}"
+                                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <StackPanel x:Name="BrandLabels" Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                    <TextBlock x:Name="BrandSub" FontFamily="{StaticResource SirajFont}"
+                                               FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource SirajOnSurfaceBrush}"
+                                               TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                    <TextBlock x:Name="BrandHijri" FontFamily="{StaticResource SirajFont}"
+                                               FontSize="11.5" Foreground="{ThemeResource SirajOnSurfaceVariantBrush}"
+                                               TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                </StackPanel>
+                            </Grid>
+                        </Button>
 
                         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                             <Grid x:Name="NavItemsHost">
-                                <Border x:Name="ActivePill" Height="44" CornerRadius="16"
+                                <Border x:Name="ActivePill" Height="42" CornerRadius="12"
                                         VerticalAlignment="Top" HorizontalAlignment="Stretch"
                                         Background="{ThemeResource SirajPrimarySoftBrush}"
-                                        BorderBrush="{ThemeResource SirajPrimaryBorderBrush}"
-                                        BorderThickness="1" IsHitTestVisible="False" />
+                                        BorderThickness="0" IsHitTestVisible="False" />
                                 <StackPanel x:Name="NavList" Spacing="4" />
                             </Grid>
                         </ScrollViewer>
 
-                        <StackPanel Grid.Row="2" Spacing="4" Margin="0,10,0,0">
-                            <Border Height="1" Background="{ThemeResource SirajDividerBrush}" Margin="8,0,8,8" />
+                        <StackPanel Grid.Row="2" Spacing="4" Margin="0,8,0,0">
+                            <Border Height="1" Background="{ThemeResource SirajDividerBrush}" Margin="8,0,8,6" />
                             <StackPanel x:Name="FooterNavList" Spacing="4" />
                         </StackPanel>
                     </Grid>
@@ -79,7 +85,7 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <Border x:Name="UpdateBanner" Grid.Row="0" Visibility="Collapsed"
-                            Margin="24,4,24,6" Padding="14,10" CornerRadius="18"
+                            Margin="24,4,24,6" Padding="14,10" CornerRadius="16"
                             Background="{ThemeResource SirajGlassElevatedBrush}"
                             BorderBrush="{ThemeResource SirajPrimaryBorderBrush}"
                             BorderThickness="1" />

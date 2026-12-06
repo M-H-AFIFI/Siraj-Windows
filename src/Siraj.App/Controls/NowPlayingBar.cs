@@ -218,7 +218,7 @@ public sealed class NowPlayingBar : UserControl
         {
             _artSlot.Content = PortraitAvatar.Create(st.ArtworkFile, st.Name(loc.Language), 42, 12, activeRing: App.Media.IsPlaying);
             _title.Text = st.Name(loc.Language);
-            _subtitle.Text = App.Media.IsBuffering ? loc["adhkar_radio_connecting"] : (st.HasPlace ? $"{loc["radio_live_badge"]}{loc.Sep}{st.Location(loc.Language)}" : loc["radio_live_badge"]);
+            _subtitle.Text = App.Media.IsBuffering ? loc["radio_connecting"] : (st.HasPlace ? $"{loc["radio_live_badge"]}{loc.Sep}{st.Location(loc.Language)}" : loc["radio_live_badge"]);
             _eq.IsActive = App.Media.IsPlaying;
             _eq.Visibility = App.Media.IsPlaying ? Visibility.Visible : Visibility.Collapsed;
             _playIcon.IconKey = App.Media.IsPlaying ? "pause" : "play";
@@ -230,7 +230,7 @@ public sealed class NowPlayingBar : UserControl
         {
             _artSlot.Content = PortraitAvatar.Create(tr.Artwork, tr.Subtitle, 42, 21, activeRing: App.Media.IsPlaying);
             _title.Text = tr.Title;
-            _subtitle.Text = App.Media.IsBuffering ? loc["adhkar_radio_connecting"] : tr.Subtitle;
+            _subtitle.Text = App.Media.IsBuffering ? loc["radio_connecting"] : tr.Subtitle;
             _eq.IsActive = App.Media.IsPlaying;
             _eq.Visibility = App.Media.IsPlaying ? Visibility.Visible : Visibility.Collapsed;
             _playIcon.IconKey = App.Media.IsPlaying ? "pause" : "play";

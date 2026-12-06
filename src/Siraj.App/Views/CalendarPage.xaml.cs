@@ -30,7 +30,7 @@ public sealed partial class CalendarPage : Page
         _selectedDate = today;
 
         var (root, body) = Kit.Page(Loc.Current["calendar_title"], null, 1080,
-            back: () => App.MainWindowInstance?.Navigate("worship"));
+            back: () => App.MainWindowInstance?.Navigate("prayer"));
         _body = body;
         Content = root;
 
@@ -250,8 +250,8 @@ public sealed partial class CalendarPage : Page
                 Content = inner, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 56,
                 Padding = new Thickness(4, 6, 4, 6), CornerRadius = new CornerRadius(14),
                 Background = Kit.B(bg),
-                BorderBrush = Kit.B(isSelected && !isToday ? "SirajPrimaryBrush" : "SirajGlassBorderBrush"),
-                BorderThickness = new Thickness(isSelected && !isToday ? 1.5 : 1),
+                BorderBrush = Kit.B(isSelected && !isToday ? "SirajPrimaryBrush" : "SirajDividerBrush"),
+                BorderThickness = new Thickness(isSelected && !isToday ? 1.5 : 0),
             };
             var captured = gDate;
             btn.Click += (_, _) =>

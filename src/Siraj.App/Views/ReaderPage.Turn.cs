@@ -43,11 +43,13 @@ public sealed partial class ReaderPage
 
     private static double Ms(long from) => Stopwatch.GetElapsedTime(from).TotalMilliseconds;
 
+    private bool CurlAnimation => Kit.Motion && App.Settings.Current.QuranPageCurl && !NeedsFontPackForCurrentView();
+
     private int SpreadOf(int page) => TwoPages ? (page % 2 == 1 ? page : page - 1) : page;
 
-    private int ForwardOf(int page) => Math.Clamp(TwoPages ? SpreadOf(page) + 2 : page + 1, 1, QuranDatabase.PageCount);
+    private int ForwardOf(int page) => Math.Clamp(TwoPages ? SpreadOf(page) + 2 : page + 1, 1, MaxPage);
 
-    private int BackOf(int page) => Math.Clamp(TwoPages ? SpreadOf(page) - 2 : page - 1, 1, QuranDatabase.PageCount);
+    private int BackOf(int page) => Math.Clamp(TwoPages ? SpreadOf(page) - 2 : page - 1, 1, MaxPage);
 
     private int Heading => _pendingPage ?? (_curl != null ? _turnTo : _page);
 
@@ -57,7 +59,7 @@ public sealed partial class ReaderPage
 
     private void TurnTo(int page)
     {
-        page = Math.Clamp(page, 1, QuranDatabase.PageCount);
+        page = Math.Clamp(page, 1, MaxPage);
         if (_curl != null)
         {
             // Ignore keyboard/wheel turns while a pointer drag is active.
@@ -71,7 +73,7 @@ public sealed partial class ReaderPage
             Hurry();
             return;
         }
-        if (SpreadOf(page) == SpreadOf(_page) || !Kit.Motion || !IsLoaded || Pages.ActualWidth < 10)
+        if (SpreadOf(page) == SpreadOf(_page) || !CurlAnimation || !IsLoaded || Pages.ActualWidth < 10)
         {
             ShowPage(page);
             return;
@@ -212,7 +214,7 @@ public sealed partial class ReaderPage
             if (_pendingPage is { } next)
             {
                 _pendingPage = null;
-                if (SpreadOf(next) != SpreadOf(_page) && Kit.Motion) _ = BeginTurn(next, next > _page, dragged: false, quick: true);
+                if (SpreadOf(next) != SpreadOf(_page) && CurlAnimation) _ = BeginTurn(next, next > _page, dragged: false, quick: true);
                 else ShowPage(next);
             }
             return;
@@ -292,7 +294,7 @@ public sealed partial class ReaderPage
                 _dragId = null;
                 return;
             }
-            if (!Kit.Motion)
+            if (!CurlAnimation)
             {
                 _dragId = null;
                 ShowPage(target);

@@ -2,7 +2,6 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Siraj.App.Services;
 using Siraj.Core.Theme;
@@ -22,16 +21,13 @@ internal static class Ui
 
     public static StackPanel SectionWithIcon(string title, string? iconKey = null)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(4, 22, 4, 8), VerticalAlignment = VerticalAlignment.Center };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(6, 18, 6, 8), VerticalAlignment = VerticalAlignment.Center };
         if (!string.IsNullOrEmpty(iconKey))
         {
-            row.Children.Add(new Border
-            {
-                Width = 28, Height = 28, CornerRadius = new CornerRadius(10),
-                Background = Brush("SirajPrimarySoftBrush"),
-                BorderBrush = Brush("SirajPrimaryBorderBrush"), BorderThickness = new Thickness(1),
-                Child = SirajVectorIcon.Make(iconKey, 15, Brush("SirajPrimaryBrush")),
-            });
+            var ic = SirajVectorIcon.Make(iconKey, 15, Brush("SirajOnSurfaceVariantBrush"));
+            ic.Opacity = 0.85;
+            ic.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(ic);
         }
         var label = Text(title, "SirajSectionHeader");
         label.Margin = new Thickness(0);
@@ -64,7 +60,9 @@ internal static class Ui
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var texts = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        texts.Children.Add(Text(title));
+        var titleTb = Text(title);
+        titleTb.FontWeight = FontWeights.Medium;
+        texts.Children.Add(titleTb);
         if (!string.IsNullOrEmpty(description)) texts.Children.Add(Text(description, "SirajCaption"));
         grid.Children.Add(texts);
         if (control != null)
@@ -96,7 +94,7 @@ internal static class Ui
 
     public static ComboBox Choice<T>(IList<(T Value, string Label)> options, T selected, Action<T> changed, double width = 240)
     {
-        var box = new ComboBox { MinWidth = width, MaxWidth = 360 };
+        var box = new ComboBox { MinWidth = width, MaxWidth = 360, CornerRadius = new CornerRadius(10) };
         foreach (var (_, label) in options) box.Items.Add(label);
         box.SelectedIndex = Math.Max(0, options.ToList().FindIndex(o => EqualityComparer<T>.Default.Equals(o.Value, selected)));
         box.SelectionChanged += (_, _) =>
@@ -112,40 +110,43 @@ internal static class Ui
     public static Grid Swatches(string selected, Action<string> changed)
     {
         var loc = Loc.Current;
-        var items = new List<UIElement>(Palettes.Names.Count);
-        foreach (var name in Palettes.Names)
+        var items = new List<UIElement>(Palettes.All.Count);
+        foreach (var info in Palettes.All)
         {
-            var lightSwatch = Palettes.Swatch(name);
-            var darkSwatch = Palettes.Scheme(name, true, false).Primary;
+            string name = info.Id;
             bool chosen = Palettes.Resolve(selected) == name;
             var swatchFill = new LinearGradientBrush
             {
                 StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 1),
                 GradientStops =
                 {
-                    new GradientStop { Color = ThemeService.ToColor(lightSwatch), Offset = 0 },
-                    new GradientStop { Color = ThemeService.ToColor(darkSwatch), Offset = 1 },
+                    new GradientStop { Color = ThemeService.ToColor(info.LightSwatch), Offset = 0 },
+                    new GradientStop { Color = ThemeService.ToColor(info.DarkSwatch), Offset = 1 },
                 },
             };
             var dotInner = new Grid();
             if (chosen)
             {
-                var check = SirajVectorIcon.Make("check", 15, new SolidColorBrush(Microsoft.UI.Colors.White));
+                var checkColor = info.LightSwatch.Luminance > 0.65 && info.DarkSwatch.Luminance > 0.65
+                    ? Microsoft.UI.Colors.Black
+                    : Microsoft.UI.Colors.White;
+                var check = SirajVectorIcon.Make("check", 13, new SolidColorBrush(checkColor));
                 check.HorizontalAlignment = HorizontalAlignment.Center;
                 check.VerticalAlignment = VerticalAlignment.Center;
                 dotInner.Children.Add(check);
             }
             var dot = new Border
             {
-                Width = 32, Height = 32, CornerRadius = new CornerRadius(16),
+                Width = 26, Height = 26, CornerRadius = new CornerRadius(13),
                 Background = swatchFill,
-                BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(chosen ? (byte)220 : (byte)80, 255, 255, 255)),
-                BorderThickness = new Thickness(chosen ? 2 : 1),
+                BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(chosen ? (byte)190 : (byte)50, 128, 128, 128)),
+                BorderThickness = new Thickness(1),
                 Child = dotInner,
             };
-            var label = Text(loc[PaletteKey(name)], "SirajBody");
+            string displayName = loc[info.NameKey];
+            var label = Text(displayName, "SirajBody");
             label.FontSize = 13;
-            label.FontWeight = chosen ? FontWeights.Bold : FontWeights.Medium;
+            label.FontWeight = chosen ? FontWeights.SemiBold : FontWeights.Normal;
             label.Foreground = Brush(chosen ? "SirajOnSurfaceBrush" : "SirajOnSurfaceVariantBrush");
             label.TextTrimming = TextTrimming.CharacterEllipsis;
             label.TextWrapping = TextWrapping.NoWrap;
@@ -158,39 +159,25 @@ internal static class Ui
             Grid.SetColumn(label, 1);
             row.Children.Add(label);
 
-            var button = Kit.CardButton(row, () => changed(name), loc[PaletteKey(name)],
+            var button = Kit.CardButton(row, () => changed(name), displayName,
                 background: chosen ? "SirajPrimarySoftBrush" : "SirajGlassPillBrush",
-                padding: new Thickness(11, 10, 11, 10));
-            button.CornerRadius = new CornerRadius(16);
-            button.Height = 54;
+                padding: new Thickness(12, 9, 12, 9), subtle: !chosen);
+            button.CornerRadius = new CornerRadius(13);
+            button.Height = 46;
             if (chosen)
             {
                 var p = Kit.Clone("SirajPrimaryBrush");
                 button.BorderBrush = p;
-                button.BorderThickness = new Thickness(1.8);
+                button.BorderThickness = new Thickness(1.5);
                 button.Resources["ButtonBorderBrush"] = Kit.Clone(p);
                 button.Resources["ButtonBorderBrushPointerOver"] = Kit.Clone(p);
             }
             items.Add(button);
         }
-        return Kit.Columns(200, 10, items);
+        return Kit.Columns(170, 8, items);
     }
 
-    public static string PaletteKey(string name) => name switch
-    {
-        "Emerald" => "palette_emerald",
-        "Lime" => "palette_lime",
-        "Olive" => "palette_olive",
-        "TealCaspian" => "palette_teal_caspian",
-        "OceanBlue" => "palette_ocean_blue",
-        "RoyalIndigo" => "palette_royal_indigo",
-        "Slate" => "palette_slate",
-        "Rose" => "palette_rose",
-        "Burgundy" => "palette_burgundy",
-        "Coffee" => "palette_coffee",
-        "Sand" => "palette_sand",
-        _ => "palette_gold"
-    };
+    public static string PaletteKey(string name) => Palettes.NameKey(name);
 
     public static Button Button(string text, Action click, bool primary = false)
     {

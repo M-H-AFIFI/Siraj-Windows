@@ -13,6 +13,7 @@ using Siraj.Core.Audio;
 using Siraj.Core.Hijri;
 using Siraj.Core.Places;
 using Siraj.Core.Prayer;
+using Siraj.Core.Quran;
 using Siraj.Core.Settings;
 using Siraj.Core.Theme;
 
@@ -20,9 +21,10 @@ namespace Siraj.App.Views;
 
 public sealed partial class SettingsPage : Page
 {
+    private int _activeTab;
+    private StackPanel? _tabSlot;
     private TextBlock? _placeText;
     private TextBlock? _locateStatus;
-    private TextBlock? _quickPlaceSub;
     private ContentControl? _swatches;
     private ContentControl? _sceneGridSlot;
     private ContentControl? _previewSlot;
@@ -30,15 +32,13 @@ public sealed partial class SettingsPage : Page
     private ContentControl? _voicePortraitSlot;
     private TextBlock? _voiceStatus;
     private Button? _listen;
-    private UIElement? _locationAnchor;
+    private ContentControl? _v4FontsSlot;
+    private double _v4Progress;
     private ContentControl? _updateStatusSlot;
     private bool _subscribed;
     private bool _unloaded;
-    private bool _deferredBuilt;
-    private bool _deferredQueued;
     private bool _thumbsComplete;
     private int _sceneGen;
-    private int _buildGen;
 
     public SettingsPage()
     {
@@ -46,7 +46,7 @@ public sealed partial class SettingsPage : Page
         NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
-        Build();
+        BuildShell();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -58,11 +58,12 @@ public sealed partial class SettingsPage : Page
             App.Adhan.PlayingChanged += OnPlaying;
             VoiceDownloads.Changed += UpdateVoiceStatus;
             App.Updates.StateChanged += RefreshUpdateCard;
+            App.Quran.Changed += RefreshV4FontsSlot;
             _subscribed = true;
         }
-        if (!_deferredBuilt) ScheduleDeferredSections();
-        if (!_thumbsComplete) BuildSceneGrid();
-        RefreshUpdateCard();
+        if (_activeTab == 0 && !_thumbsComplete) BuildSceneGrid();
+        if (_activeTab == 2) RefreshV4FontsSlot();
+        if (_activeTab == 3) RefreshUpdateCard();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -75,6 +76,7 @@ public sealed partial class SettingsPage : Page
             App.Adhan.PlayingChanged -= OnPlaying;
             VoiceDownloads.Changed -= UpdateVoiceStatus;
             App.Updates.StateChanged -= RefreshUpdateCard;
+            App.Quran.Changed -= RefreshV4FontsSlot;
             _subscribed = false;
         }
     }
@@ -85,69 +87,133 @@ public sealed partial class SettingsPage : Page
     private void OnSettingsChanged(AppSettings old, AppSettings updated) => DispatcherQueue.TryEnqueue(() =>
     {
         if (old.Location != updated.Location) UpdatePlace();
-        if (old.Palette != updated.Palette)
+        if (_activeTab == 0)
         {
-            BuildSwatches();
-            BuildPreviewCard();
-            BuildSceneGrid();
+            if (old.Palette != updated.Palette) BuildSwatches();
+            if (old.Palette != updated.Palette || old.LiveScene != updated.LiveScene ||
+                old.LiveBackground != updated.LiveBackground || old.LiveIntensity != updated.LiveIntensity ||
+                old.LiveSkySync != updated.LiveSkySync || old.GlassUi != updated.GlassUi ||
+                old.GlassFinish != updated.GlassFinish || old.ThemeMode != updated.ThemeMode ||
+                old.BlackMode != updated.BlackMode)
+            {
+                BuildPreviewCard();
+                BuildSceneGrid();
+            }
         }
-        if (old.LiveScene != updated.LiveScene || old.LiveBackground != updated.LiveBackground ||
-            old.LiveIntensity != updated.LiveIntensity || old.LiveSkySync != updated.LiveSkySync ||
-            old.GlassUi != updated.GlassUi || old.GlassFinish != updated.GlassFinish ||
-            old.ThemeMode != updated.ThemeMode || old.BlackMode != updated.BlackMode)
+        else if (_activeTab == 1)
         {
-            BuildPreviewCard();
-            BuildSceneGrid();
+            if (old.AdhanVoice != updated.AdhanVoice || old.FajrAdhan != updated.FajrAdhan)
+            {
+                UpdateVoiceStatus();
+                UpdateVoicePortrait();
+            }
+            if (old.CalculationMethod != updated.CalculationMethod || old.Madhab != updated.Madhab || old.HijriMethod != updated.HijriMethod)
+                BuildActiveTab(animate: false);
         }
-        if (old.AdhanVoice != updated.AdhanVoice || old.FajrAdhan != updated.FajrAdhan)
+        else if (_activeTab == 2)
         {
-            UpdateVoiceStatus();
-            UpdateVoicePortrait();
+            if (old.MushafEdition != updated.MushafEdition)
+                RefreshV4FontsSlot();
         }
-        if (old.CalculationMethod != updated.CalculationMethod || old.Madhab != updated.Madhab || old.HijriMethod != updated.HijriMethod)
-            Build();
     });
 
-    private void Build()
+    private void BuildShell()
     {
         var loc = Loc.Current;
-        _buildGen++;
-        _deferredBuilt = false;
-        _deferredQueued = false;
-        _locationAnchor = null;
+        ReleasePreview();
+        Body.Children.Clear();
+
+        var header = new Grid { ColumnSpacing = 16, Margin = new Thickness(2, 0, 2, 2) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var title = Ui.Text(loc["settings_title"], "SirajTitle");
+        title.VerticalAlignment = VerticalAlignment.Center;
+        header.Children.Add(title);
+
+        var tabs = Ui.Segments<int>(
+        [
+            (0, loc["settings_tab_appearance"]),
+            (1, loc["settings_tab_prayer"]),
+            (2, loc["settings_tab_quran"]),
+            (3, loc["settings_tab_system"]),
+        ], _activeTab, idx =>
+        {
+            if (_activeTab == idx) return;
+            _activeTab = idx;
+            Scroller.ChangeView(null, 0, null, disableAnimation: true);
+            BuildActiveTab(animate: true);
+        });
+        tabs.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(tabs, 1);
+        header.Children.Add(tabs);
+        Body.Children.Add(header);
+
+        _tabSlot = new StackPanel { Spacing = 6 };
+        Body.Children.Add(_tabSlot);
+        BuildActiveTab(animate: false);
+    }
+
+    private void ReleasePreview()
+    {
+        _previewBackdrop?.ReleaseSwapChain();
+        _previewBackdrop = null;
+        _previewSlot = null;
+        _swatches = null;
+        _sceneGridSlot = null;
         _placeText = null;
         _locateStatus = null;
         _voicePortraitSlot = null;
         _voiceStatus = null;
         _listen = null;
+        _v4FontsSlot = null;
         _updateStatusSlot = null;
-        _previewBackdrop?.ReleaseSwapChain();
-        _previewBackdrop = null;
-        Body.Children.Clear();
+        _sceneGen++;
+    }
 
-        var title = Ui.Text(loc["settings_title"], "SirajTitle");
-        title.Margin = new Thickness(4, 0, 4, 12);
-        Body.Children.Add(title);
+    private void BuildActiveTab(bool animate)
+    {
+        if (_tabSlot == null) return;
+        ReleasePreview();
+        _tabSlot.Children.Clear();
 
-        Body.Children.Add(BuildIdentityHeader());
+        switch (_activeTab)
+        {
+            case 0:
+                BuildAppearanceTab(_tabSlot);
+                break;
+            case 1:
+                BuildPrayerTab(_tabSlot);
+                break;
+            case 2:
+                BuildQuranTab(_tabSlot);
+                break;
+            default:
+                BuildSystemTab(_tabSlot);
+                break;
+        }
 
-        Body.Children.Add(Ui.SectionWithIcon(loc["live_theme_appearance_title"], "palette"));
+        if (animate)
+            Kit.AnimateIn(_tabSlot, 0, 6, 1f, 110);
+    }
 
-        _previewSlot = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 0, 0, 12) };
+    private void BuildAppearanceTab(StackPanel host)
+    {
+        var loc = Loc.Current;
+
+        _previewSlot = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 4, 0, 8) };
         BuildPreviewCard();
-        Body.Children.Add(_previewSlot);
+        host.Children.Add(_previewSlot);
 
         _swatches = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         BuildSwatches();
 
-        _sceneGridSlot = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        BuildSceneGrid();
-
-        Body.Children.Add(Ui.Card(
-            Ui.Row(loc["live_theme_classic_palettes_title"], loc["live_theme_classic_palettes_desc"], _swatches, stack: true),
+        host.Children.Add(Ui.SectionWithIcon(loc["live_theme_appearance_title"], "palette"));
+        host.Children.Add(Ui.Card(
             Ui.Row(loc["live_theme_mode_title"], loc["win_dark_mode_desc"],
                 Ui.Segments<string>([("System", loc["live_theme_mode_system"]), ("Light", loc["live_theme_mode_light"]), ("Dark", loc["live_theme_mode_dark"])],
                     S.ThemeMode, v => Set(s => s with { ThemeMode = v }))),
+            Ui.Row(loc["live_theme_classic_palettes_title"], loc["live_theme_classic_palettes_desc"], _swatches, stack: true),
             Ui.Row(loc["live_theme_amoled_title"], loc["live_theme_amoled_desc"],
                 Ui.Toggle(S.BlackMode, v => Set(s => s with { BlackMode = v }))),
             Ui.Row(loc["appearance_glass_ui"], loc["appearance_glass_ui_desc"],
@@ -158,7 +224,13 @@ public sealed partial class SettingsPage : Page
                     ("Clear", loc["live_theme_glass_style_clear"]),
                     ("Satin", loc["live_theme_glass_style_satin"]),
                     ("Frosted", loc["live_theme_glass_style_frosted"]),
-                ], S.GlassFinish, v => Set(s => s with { GlassFinish = v }))),
+                ], S.GlassFinish, v => Set(s => s with { GlassFinish = v })))));
+
+        _sceneGridSlot = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        BuildSceneGrid();
+
+        host.Children.Add(Ui.SectionWithIcon(loc["live_theme_section_title"], "nights_stay"));
+        host.Children.Add(Ui.Card(
             Ui.Row(loc["live_theme_live_bg_title"], loc["live_theme_live_bg_desc"],
                 Ui.Toggle(S.LiveBackground, v => Set(s => s with { LiveBackground = v }))),
             Ui.Row(loc["live_theme_section_title"], loc["live_theme_stage_tap_hint"], _sceneGridSlot, stack: true),
@@ -173,32 +245,13 @@ public sealed partial class SettingsPage : Page
                 Ui.Toggle(S.LiveSkySync, v => Set(s => s with { LiveSkySync = v }))),
             Ui.Row(loc["settings_reduce_motion"], loc["win_motion_desc"],
                 Ui.Toggle(S.ReduceMotion, v => Set(s => s with { ReduceMotion = v })))));
-
-        ScheduleDeferredSections();
     }
 
-    private void ScheduleDeferredSections()
+    private void BuildPrayerTab(StackPanel host)
     {
-        if (_deferredBuilt || _deferredQueued) return;
-        _deferredQueued = true;
-        int gen = _buildGen;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-        {
-            _deferredQueued = false;
-            if (_unloaded || _buildGen != gen) return;
-            EnsureDeferredSections();
-        });
-    }
-
-    private void EnsureDeferredSections()
-    {
-        if (_deferredBuilt) return;
-        _deferredBuilt = true;
         var loc = Loc.Current;
 
-        var locSec = Ui.SectionWithIcon(loc["settings_location"], "location_on");
-        _locationAnchor = locSec;
-        Body.Children.Add(locSec);
+        host.Children.Add(Ui.SectionWithIcon(loc["settings_location"], "location_on"));
         _placeText = Ui.Text("", "SirajHeading");
         _locateStatus = Ui.Text("", "SirajCaption");
         var search = new AutoSuggestBox
@@ -231,23 +284,21 @@ public sealed partial class SettingsPage : Page
             box.ItemsSource = null;
         };
         var detect = Ui.Button(loc["win_location_detect"], async () => await Detect());
-        var placeRow = new StackPanel { Spacing = 4 };
+        var placeRow = new StackPanel { Spacing = 4, Padding = new Thickness(20, 16, 20, 16) };
         placeRow.Children.Add(_placeText);
         placeRow.Children.Add(_locateStatus);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 10, 0, 0) };
         actions.Children.Add(search);
         actions.Children.Add(detect);
         placeRow.Children.Add(actions);
-        var placeCard = new Grid { Padding = new Thickness(20, 16, 20, 16) };
-        placeCard.Children.Add(placeRow);
-        Body.Children.Add(Ui.Card(placeCard));
+        host.Children.Add(Ui.Card(placeRow));
         UpdatePlace();
 
-        Body.Children.Add(Ui.SectionWithIcon(loc["settings_prayer_calculation"], "nav_prayer"));
+        host.Children.Add(Ui.SectionWithIcon(loc["settings_prayer_calculation"], "nav_prayer"));
         var methods = CalculationMethods.All.Select(m => (m.Id, m.Name(loc.Language))).ToList();
-        var method = Ui.Choice<string>(methods, CalculationMethods.CanonicalId(S.CalculationMethod), v => Set(s => s with { CalculationMethod = v }), 300);
+        var method = Ui.Choice<string>(methods, CalculationMethods.CanonicalId(S.CalculationMethod), v => Set(s => s with { CalculationMethod = v }), 290);
         var methodInfo = CalculationMethods.ById(S.CalculationMethod);
-        var rows = new List<UIElement>
+        var calcRows = new List<UIElement>
         {
             Ui.Row(loc["settings_calc_method_title"],
                 methodInfo != null ? loc.Format("settings_calc_used_in", methodInfo.Where(loc.Language)) : loc["settings_calc_method_desc"], method),
@@ -257,18 +308,18 @@ public sealed partial class SettingsPage : Page
         };
         if (CalculationMethods.NeedsHighLatitudeRule(S.Location?.Latitude))
         {
-            rows.Add(Ui.Row(loc["settings_calc_high_latitude_title"], loc["settings_calc_high_latitude_desc"],
+            calcRows.Add(Ui.Row(loc["settings_calc_high_latitude_title"], loc["settings_calc_high_latitude_desc"],
                 Ui.Choice<string>([("MiddleOfTheNight", loc["high_latitude_middle_of_the_night"]),
                     ("SeventhOfTheNight", loc["high_latitude_one_seventh"]), ("TwilightAngle", loc["high_latitude_angle_based"])],
                     S.HighLatitudeRule, v => Set(s => s with { HighLatitudeRule = v }))));
         }
-        rows.Add(BuildOffsets());
-        Body.Children.Add(Ui.Card([.. rows]));
+        calcRows.Add(BuildOffsetsRow());
+        host.Children.Add(Ui.Card([.. calcRows]));
 
-        Body.Children.Add(Ui.SectionWithIcon(loc["settings_reminders"], "notifications"));
-        Body.Children.Add(Ui.Card(BuildAlerts().ToArray()));
+        host.Children.Add(Ui.SectionWithIcon(loc["settings_reminders"], "notifications"));
+        host.Children.Add(Ui.Card(BuildAlerts().ToArray()));
 
-        Body.Children.Add(Ui.SectionWithIcon(loc["hijri_setting_title"], "hijri_calendar"));
+        host.Children.Add(Ui.SectionWithIcon(loc["hijri_setting_title"], "hijri_calendar"));
         var country = S.Location?.Country;
         var region = HijriRegion.ForCountry(country);
         string source = loc[region.Method switch
@@ -279,7 +330,7 @@ public sealed partial class SettingsPage : Page
             HijriMethod.Sighting or HijriMethod.NakedEye => "hijri_source_sighting",
             _ => "hijri_source_umm_al_qura"
         }];
-        Body.Children.Add(Ui.Card(
+        host.Children.Add(Ui.Card(
             Ui.Row(loc["hijri_calendar_heading"], S.HijriMethod == HijriCalendars.MethodUmmAlQura
                     ? loc["hijri_mode_umm_al_qura_body"] : loc.Format("hijri_mode_auto_body", source),
                 Ui.Segments<string>([(HijriCalendars.MethodAuto, loc["hijri_mode_auto"]), (HijriCalendars.MethodUmmAlQura, loc["hijri_mode_umm_al_qura"])],
@@ -288,18 +339,86 @@ public sealed partial class SettingsPage : Page
                 Ui.Choice<int>([(-2, loc["hijri_adjust_minus_two"]), (-1, loc["hijri_adjust_minus_one"]), (0, loc["hijri_adjust_none"]),
                     (1, loc["hijri_adjust_plus_one"]), (2, loc["hijri_adjust_plus_two"])], S.HijriAdjustment,
                     v => Set(s => s with { HijriAdjustment = v }), 200))));
+    }
 
-        Body.Children.Add(Ui.SectionWithIcon(loc["nav_quran"], "nav_quran"));
-        Body.Children.Add(Ui.Card(
-            Ui.Row(loc["settings_show_last_bookmark"], loc["settings_show_last_bookmark_desc"],
-                Ui.Toggle(S.ShowContinueReadingOnHome, v => Set(s => s with { ShowContinueReadingOnHome = v }))),
+    private void BuildQuranTab(StackPanel host)
+    {
+        var loc = Loc.Current;
+
+        var editions = MushafEditions.All.Select(id => (id, loc[MushafEditions.NameKey(id)])).ToList();
+        var editionPicker = Ui.Choice<string>(editions, MushafEditions.Resolve(S.MushafEdition),
+            v => Set(s => s with { MushafEdition = v }), 250);
+
+        _v4FontsSlot = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        RefreshV4FontsSlot();
+
+        var paceOptions = AutoScrollPace.Steps
+            .Select(sec => (sec, loc.Digitize(AutoScrollPace.FormatPace(sec))))
+            .ToList();
+        var pacePicker = Ui.Choice<int>(paceOptions, AutoScrollPace.Clamp(S.QuranAutoScrollSeconds),
+            v => Set(s => s with { QuranAutoScrollSeconds = v }), 140);
+
+        host.Children.Add(Ui.SectionWithIcon(loc["mushaf_edition_label"], "nav_quran"));
+        host.Children.Add(Ui.Card(
+            Ui.Row(loc["mushaf_edition_label"], null, editionPicker),
+            _v4FontsSlot,
+            Ui.Row(loc["reader_page_curl_title"], loc["reader_page_curl_desc"],
+                Ui.Toggle(S.QuranPageCurl, v => Set(s => s with { QuranPageCurl = v }))),
             Ui.Row(loc["win_two_pages"], null,
                 Ui.Toggle(S.QuranSpread, v => Set(s => s with { QuranSpread = v }))),
-            Ui.Row(loc["win_continuous"], null,
-                Ui.Toggle(S.QuranContinuous, v => Set(s => s with { QuranContinuous = v })))));
+            Ui.Row(loc["reader_auto_scroll_pace"], null, pacePicker),
+            Ui.Row(loc["settings_show_last_bookmark"], loc["settings_show_last_bookmark_desc"],
+                Ui.Toggle(S.ShowContinueReadingOnHome, v => Set(s => s with { ShowContinueReadingOnHome = v })))));
 
-        Body.Children.Add(Ui.SectionWithIcon(loc["settings_section_language"], "translate"));
-        Body.Children.Add(Ui.Card(
+        var reciterOptions = Reciters.All.Select(r => (r.Id, r.Name(loc.Language))).ToList();
+        var reciterPicker = Ui.Choice<string>(reciterOptions, Reciters.Find(S.ReciterId).Id,
+            v => Set(s => s with { ReciterId = v }), 270);
+
+        host.Children.Add(Ui.SectionWithIcon(loc["listen_reciters_title"], "quick_listen"));
+        host.Children.Add(Ui.Card(
+            Ui.Row(loc["listen_reciters_title"], null, reciterPicker),
+            Ui.Row(loc["reader_continue_surah"], null,
+                Ui.Toggle(S.QuranContinuous, v => Set(s => s with { QuranContinuous = v })))));
+    }
+
+    private void RefreshV4FontsSlot()
+    {
+        if (_v4FontsSlot == null) return;
+        string edition = MushafEditions.Resolve(S.MushafEdition);
+        if (!MushafEditions.UsesV4Fonts(edition) || App.Quran.IsEditionReady(edition))
+        {
+            _v4FontsSlot.Visibility = Visibility.Collapsed;
+            _v4FontsSlot.Content = null;
+            return;
+        }
+
+        _v4FontsSlot.Visibility = Visibility.Visible;
+        var loc = Loc.Current;
+        bool downloading = App.Quran.IsDownloadingEdition(edition);
+        int pct = (int)Math.Round(_v4Progress * 100);
+        var control = downloading
+            ? (FrameworkElement)Kit.Pill(loc.Format("mushaf_fonts_downloading", loc.Number(pct)), "SirajPrimarySoftBrush", "SirajPrimaryBrush")
+            : Ui.Button(loc["mushaf_fonts_download_btn"], () =>
+            {
+                _v4Progress = 0;
+                var prog = new Progress<double>(p =>
+                {
+                    _v4Progress = p;
+                    RefreshV4FontsSlot();
+                });
+                _ = App.Quran.DownloadEditionFontsAsync(edition, prog);
+                RefreshV4FontsSlot();
+            }, primary: true);
+
+        _v4FontsSlot.Content = Ui.Row(loc["mushaf_fonts_download_title"], loc["mushaf_fonts_download_desc"], control);
+    }
+
+    private void BuildSystemTab(StackPanel host)
+    {
+        var loc = Loc.Current;
+
+        host.Children.Add(Ui.SectionWithIcon(loc["settings_section_language"], "translate"));
+        host.Children.Add(Ui.Card(
             Ui.Row(loc["settings_language"], null,
                 Ui.Choice<string>([("en", "English"), ("ar", "العربية"), ("tr", "Türkçe"), ("ur", "اردو")], S.Language,
                     v => Set(s => s with { Language = v }), 200)),
@@ -310,8 +429,8 @@ public sealed partial class SettingsPage : Page
                 Ui.Segments<string>([("System", loc["settings_hour_system"]), ("12", loc["settings_hour_12_sample"]), ("24", loc["settings_hour_24_sample"])],
                     S.HourFormat, v => Set(s => s with { HourFormat = v })))));
 
-        Body.Children.Add(Ui.SectionWithIcon(loc["win_settings_windows"], "desktop_windows"));
-        Body.Children.Add(Ui.Card(
+        host.Children.Add(Ui.SectionWithIcon(loc["win_settings_windows"], "desktop_windows"));
+        host.Children.Add(Ui.Card(
             Ui.Row(loc["win_start_with_windows"], loc["win_start_with_windows_desc"],
                 Ui.Toggle(S.StartWithWindows, v => Set(s => s with { StartWithWindows = v }))),
             Ui.Row(loc["win_close_to_tray"], loc["win_close_to_tray_desc"],
@@ -319,17 +438,17 @@ public sealed partial class SettingsPage : Page
             Ui.Row(loc["win_nav_widgets"], null,
                 Ui.Button(loc["win_nav_widgets"], () => App.MainWindowInstance?.Navigate("widgets")))));
 
-        Body.Children.Add(Ui.SectionWithIcon(loc["win_update_section"], "system_update"));
+        host.Children.Add(Ui.SectionWithIcon(loc["win_update_section"], "system_update"));
         _updateStatusSlot = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         RefreshUpdateCard();
-        Body.Children.Add(Ui.Card(
+        host.Children.Add(Ui.Card(
             Ui.Row(loc["win_update_auto"], loc["win_update_auto_desc"],
                 Ui.Toggle(S.AutoCheckUpdates, v => Set(s => s with { AutoCheckUpdates = v }))),
             _updateStatusSlot));
 
-        Body.Children.Add(Ui.SectionWithIcon(loc["settings_support_header"], "info"));
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
-        Body.Children.Add(Ui.Card(
+        host.Children.Add(Ui.SectionWithIcon(loc["settings_support_header"], "info"));
+        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.0";
+        host.Children.Add(Ui.Card(
             Ui.Row(loc["win_about_windows"], loc.Format("about_version", loc.Digitize(version)), null),
             Ui.Row(loc["win_privacy_note"], null, null),
             Ui.Row(loc["win_open_logs"], null, Ui.Button(loc["win_open_logs"], () =>
@@ -458,102 +577,11 @@ public sealed partial class SettingsPage : Page
                 CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(12, 10, 12, 10),
                 Background = Kit.B("SirajGlassPillBrush"),
-                BorderBrush = Kit.B("SirajDividerBrush"),
-                BorderThickness = new Thickness(1),
                 Child = notesTb,
             });
         }
 
         _updateStatusSlot.Content = container;
-    }
-
-    private UIElement BuildIdentityHeader()
-    {
-        var loc = Loc.Current;
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
-
-        var stack = new StackPanel { Spacing = 16 };
-        var top = new Grid { ColumnSpacing = 16 };
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var emblem = new Border
-        {
-            Width = 54, Height = 54, CornerRadius = new CornerRadius(17),
-            Background = Kit.B("SirajPrimaryBrush"),
-            Child = SirajVectorIcon.Make("emblem", 30, Kit.B("SirajOnPrimaryBrush")),
-        };
-        top.Children.Add(emblem);
-
-        var brand = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
-        brand.Children.Add(Kit.Text(loc["app_name"], "SirajHeading", 22, bold: true));
-        brand.Children.Add(Kit.Arabic("وَسِرَاجًا مُّنِيرًا", 17, Kit.B("SirajPrimaryBrush"),
-            loc.IsRtl ? TextAlignment.Right : TextAlignment.Left));
-        Grid.SetColumn(brand, 1);
-        top.Children.Add(brand);
-
-        var verPill = Kit.Pill($"v{loc.Digitize(version)}", "SirajPrimarySoftBrush", "SirajPrimaryBrush");
-        verPill.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(verPill, 2);
-        top.Children.Add(verPill);
-        stack.Children.Add(top);
-
-        var tiles = new Grid { ColumnSpacing = 10 };
-        for (int i = 0; i < 3; i++) tiles.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-        string cityLabel = S.Location?.DisplayName(loc.Language) ?? loc["settings_not_set"];
-        _quickPlaceSub = Kit.Text(cityLabel, "SirajCaption", 12);
-        _quickPlaceSub.MaxLines = 1;
-        tiles.Children.Add(QuickTile("location_on", loc["settings_location"], _quickPlaceSub, () =>
-        {
-            EnsureDeferredSections();
-            if (_locationAnchor is FrameworkElement fe) fe.StartBringIntoView();
-        }));
-
-        string modeLabel = S.ThemeMode switch
-        {
-            "Light" => loc["live_theme_mode_light"],
-            "Dark" => loc["live_theme_mode_dark"],
-            _ => loc["live_theme_mode_system"],
-        };
-        string modeIcon = S.ThemeMode switch
-        {
-            "Light" => "light_mode",
-            "Dark" => "dark_mode",
-            _ => "brightness_auto",
-        };
-        var modeTile = QuickTile(modeIcon, loc["live_theme_mode_title"], Kit.Text(modeLabel, "SirajCaption", 12), () =>
-        {
-            string next = S.ThemeMode switch { "System" => "Light", "Light" => "Dark", _ => "System" };
-            Set(s => s with { ThemeMode = next });
-        });
-        Grid.SetColumn(modeTile, 1);
-        tiles.Children.Add(modeTile);
-
-        string langLabel = S.Language switch { "ar" => "العربية", "tr" => "Türkçe", "ur" => "اردو", _ => "English" };
-        var langTile = QuickTile("translate", loc["settings_language"], Kit.Text(langLabel, "SirajCaption", 12), () =>
-        {
-            string[] langs = ["en", "ar", "tr", "ur"];
-            int nextIdx = (Array.IndexOf(langs, S.Language) + 1) % langs.Length;
-            Set(s => s with { Language = langs[nextIdx] });
-        });
-        Grid.SetColumn(langTile, 2);
-        tiles.Children.Add(langTile);
-
-        stack.Children.Add(tiles);
-        return Kit.Card(stack, new Thickness(20, 18, 20, 18));
-    }
-
-    private static Button QuickTile(string iconKey, string title, TextBlock sub, Action click)
-    {
-        var inner = new StackPanel { Spacing = 4 };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
-        row.Children.Add(Kit.Icon(iconKey, 16, Kit.B("SirajPrimaryBrush")));
-        row.Children.Add(Kit.Text(title, "SirajBody", 13, bold: true));
-        inner.Children.Add(row);
-        inner.Children.Add(sub);
-        return Kit.CardButton(inner, click, name: title, background: "SirajGlassPillBrush", padding: new Thickness(14, 11, 14, 11));
     }
 
     private void BuildPreviewCard()
@@ -575,7 +603,7 @@ public sealed partial class SettingsPage : Page
                 _ => loc["live_theme_mode_system"],
             };
 
-        var stage = new Grid();
+        var stage = new Grid { MinHeight = 148 };
 
         var plainTop = Core.Sky.Argb.Lerp(scheme.Surface, scheme.PrimaryContainer, isDark ? 0.45f : 0.72f);
         var plainBot = isDark ? scheme.SurfaceContainerLow : scheme.Surface;
@@ -606,37 +634,22 @@ public sealed partial class SettingsPage : Page
             stage.Children.Add(_previewBackdrop);
         }
 
-        var content = new StackPanel { Spacing = 14, Padding = new Thickness(18, 16, 18, 16) };
+        var content = new StackPanel { Spacing = 12, Padding = new Thickness(20, 16, 20, 16), VerticalAlignment = VerticalAlignment.Center };
 
         var header = new Grid { ColumnSpacing = 12 };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var badge = new Border
-        {
-            Width = 42, Height = 42, CornerRadius = new CornerRadius(13),
-            Background = Kit.B("SirajPrimaryBrush"),
-            Child = SirajVectorIcon.Make("emblem", 23, Kit.B("SirajOnPrimaryBrush")),
-        };
-        header.Children.Add(badge);
-
+        string sceneLabel = S.LiveBackground ? loc[scene.TitleKey] : loc["looks_background_plain"];
         var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
-        titleStack.Children.Add(Kit.Text(loc["app_name"], "SirajHeading", 16, bold: true));
-        var metaRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        metaRow.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse
-        {
-            Width = 8, Height = 8, Fill = Kit.B("SirajPrimaryBrush"), VerticalAlignment = VerticalAlignment.Center,
-        });
-        metaRow.Children.Add(Kit.Text($"{paletteName}{loc.Sep}{modeLabel}", "SirajCaption", 12, bold: true));
-        titleStack.Children.Add(metaRow);
-        Grid.SetColumn(titleStack, 1);
+        titleStack.Children.Add(Kit.Text(sceneLabel, "SirajHeading", 16));
+        titleStack.Children.Add(Kit.Text($"{paletteName}{loc.Sep}{modeLabel}", "SirajCaption", 12));
         header.Children.Add(titleStack);
 
         var pills = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         pills.Children.Add(Kit.Pill(
             loc[S.LiveBackground ? "live_theme_stage_live_badge" : "live_theme_stage_static_badge"],
-            "SirajPrimaryBrush", "SirajOnPrimaryBrush"));
+            "SirajPrimarySoftBrush", "SirajPrimaryBrush"));
         if (S.GlassUi)
         {
             string finishKey = S.GlassFinish switch
@@ -649,36 +662,29 @@ public sealed partial class SettingsPage : Page
         }
         if (S.LiveSkySync && S.LiveBackground)
             pills.Children.Add(Kit.Pill(loc["live_theme_stage_sky_sync_badge"], "SirajGoldSoftBrush", "SirajGoldBrush"));
-        Grid.SetColumn(pills, 2);
+        Grid.SetColumn(pills, 1);
         header.Children.Add(pills);
         content.Children.Add(header);
 
-        var sampleInner = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
-        var sampleTop = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, HorizontalAlignment = HorizontalAlignment.Center };
-        sampleTop.Children.Add(Kit.Icon("schedule", 15, Kit.B("SirajPrimaryBrush")));
-        string sceneLabel = S.LiveBackground ? loc[scene.TitleKey] : loc["looks_background_plain"];
-        sampleTop.Children.Add(Kit.Text($"{sceneLabel}{loc.Sep}{loc["appearance_preview_badge"]}", "SirajCaption", 12.5, bold: true, brush: Kit.B("SirajPrimaryBrush")));
-        sampleInner.Children.Add(sampleTop);
         var ayahTb = Kit.Text(loc["appearance_preview_ayah"], "SirajBody", 14);
         ayahTb.TextAlignment = TextAlignment.Center;
         ayahTb.HorizontalAlignment = HorizontalAlignment.Center;
-        sampleInner.Children.Add(ayahTb);
 
         var miniCard = new Border
         {
-            CornerRadius = new CornerRadius(20),
-            Padding = new Thickness(18, 13, 18, 13),
+            CornerRadius = new CornerRadius(15),
+            Padding = new Thickness(18, 12, 18, 12),
             Background = Kit.B("SirajGlassCardBrush"),
             BorderBrush = Kit.B("SirajGlassBorderBrush"),
             BorderThickness = new Thickness(1),
-            Child = sampleInner,
+            Child = ayahTb,
         };
         content.Children.Add(miniCard);
         stage.Children.Add(content);
 
         _previewSlot.Content = new Border
         {
-            CornerRadius = new CornerRadius(26),
+            CornerRadius = new CornerRadius(20),
             BorderBrush = Kit.B("SirajGlassBorderBrush"),
             BorderThickness = new Thickness(1),
             Child = stage,
@@ -751,10 +757,10 @@ public sealed partial class SettingsPage : Page
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, PumpThumbs);
     }
 
-    private static Button BuildSceneTile(string title, Microsoft.UI.Xaml.Media.ImageSource? thumb, out Image? imageSlot, Brush fallbackFill,
+    private static Button BuildSceneTile(string title, ImageSource? thumb, out Image? imageSlot, Brush fallbackFill,
         bool chosen, bool lightLabel, bool includeImageSlot, Action click)
     {
-        var tile = new Grid { Height = 88 };
+        var tile = new Grid { Height = 84 };
         tile.Children.Add(new Border { Background = fallbackFill });
         if (includeImageSlot)
         {
@@ -770,11 +776,11 @@ public sealed partial class SettingsPage : Page
         {
             tile.Children.Add(new Border
             {
-                Width = 22, Height = 22, CornerRadius = new CornerRadius(11),
+                Width = 20, Height = 20, CornerRadius = new CornerRadius(10),
                 Background = Kit.B("SirajPrimaryBrush"),
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(0, 6, 6, 0),
-                Child = Kit.Icon("check", 13, Kit.B("SirajOnPrimaryBrush")),
+                Child = Kit.Icon("check", 12, Kit.B("SirajOnPrimaryBrush")),
             });
         }
 
@@ -782,7 +788,7 @@ public sealed partial class SettingsPage : Page
         {
             Text = title,
             FontFamily = (FontFamily)Application.Current.Resources["SirajFont"],
-            FontSize = 11.5, FontWeight = chosen ? FontWeights.Bold : FontWeights.SemiBold,
+            FontSize = 11.5, FontWeight = chosen ? FontWeights.SemiBold : FontWeights.Medium,
             Foreground = lightLabel ? new SolidColorBrush(Colors.White) : Kit.B("SirajOnSurfaceBrush"),
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Bottom,
@@ -792,15 +798,15 @@ public sealed partial class SettingsPage : Page
 
         var frame = new Border
         {
-            CornerRadius = new CornerRadius(14),
-            BorderBrush = Kit.B(chosen ? "SirajPrimaryBrush" : "SirajGlassBorderBrush"),
-            BorderThickness = new Thickness(chosen ? 2.5 : 1),
+            CornerRadius = new CornerRadius(13),
+            BorderBrush = Kit.B(chosen ? "SirajPrimaryBrush" : "SirajDividerBrush"),
+            BorderThickness = new Thickness(chosen ? 2 : 0),
             Child = tile,
         };
 
         var btn = new Button
         {
-            Content = frame, Padding = new Thickness(0), CornerRadius = new CornerRadius(14),
+            Content = frame, Padding = new Thickness(0), CornerRadius = new CornerRadius(13),
             Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             UseSystemFocusVisuals = false,
@@ -811,48 +817,110 @@ public sealed partial class SettingsPage : Page
         return btn;
     }
 
-    private UIElement BuildOffsets()
+    private UIElement BuildOffsetsRow()
     {
         var loc = Loc.Current;
-        var grid = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        var wrap = new List<UIElement>(5);
         foreach (var type in new[] { PrayerType.Fajr, PrayerType.Dhuhr, PrayerType.Asr, PrayerType.Maghrib, PrayerType.Isha })
         {
-            var box = new NumberBox
+            var pType = type;
+            var valTb = Kit.Tabular(Kit.Text(FormatOffset(loc, S.OffsetOf(pType)), "SirajBody", 13, bold: true));
+            valTb.MinWidth = 34;
+            valTb.TextAlignment = TextAlignment.Center;
+            valTb.VerticalAlignment = VerticalAlignment.Center;
+
+            Button StepBtn(string glyph, int delta)
             {
-                Header = loc.PrayerName(type), Value = S.OffsetOf(type), Minimum = -30, Maximum = 30, SmallChange = 1,
-                SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, Width = 96,
-            };
-            LocalNumbers.Apply(box);
-            box.ValueChanged += (_, args) =>
+                var b = new Button
+                {
+                    Content = glyph, Width = 26, Height = 26, Padding = new Thickness(0),
+                    CornerRadius = new CornerRadius(8),
+                    Background = Kit.B("SirajSurfaceContainerHighBrush"),
+                    BorderThickness = new Thickness(0),
+                    FontFamily = (FontFamily)Application.Current.Resources["SirajFont"],
+                    FontWeight = FontWeights.SemiBold,
+                    UseSystemFocusVisuals = false,
+                };
+                b.Click += (_, _) =>
+                {
+                    int next = Math.Clamp(S.OffsetOf(pType) + delta, -30, 30);
+                    Set(s => s.WithOffset(pType, next));
+                    valTb.Text = FormatOffset(loc, next);
+                };
+                return b;
+            }
+
+            var stepper = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            stepper.Children.Add(StepBtn("-", -1));
+            stepper.Children.Add(valTb);
+            stepper.Children.Add(StepBtn("+", 1));
+
+            var cell = new Grid { Padding = new Thickness(12, 8, 10, 8), ColumnSpacing = 8 };
+            cell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            cell.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var lbl = Kit.Text(loc.PrayerName(pType), "SirajCaption", 12.5, bold: true, brush: Kit.B("SirajOnSurfaceBrush"));
+            lbl.VerticalAlignment = VerticalAlignment.Center;
+            cell.Children.Add(lbl);
+            Grid.SetColumn(stepper, 1);
+            cell.Children.Add(stepper);
+
+            wrap.Add(new Border
             {
-                if (double.IsNaN(args.NewValue)) return;
-                Set(s => s.WithOffset(type, (int)Math.Round(args.NewValue)));
-            };
-            grid.Children.Add(box);
+                CornerRadius = new CornerRadius(11),
+                Background = Kit.B("SirajGlassPillBrush"),
+                Child = cell,
+            });
         }
-        var scroller = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = grid };
-        return Ui.Row(loc["settings_calc_offsets_title"], loc["settings_calc_offsets_desc"], scroller, stack: true);
+        return Ui.Row(loc["settings_calc_offsets_title"], loc["settings_calc_offsets_desc"], Kit.Columns(185, 8, wrap), stack: true);
     }
+
+    private static string FormatOffset(Loc loc, int mins) =>
+        mins > 0 ? $"+{loc.Number(mins)}" : loc.Number(mins);
 
     private IEnumerable<UIElement> BuildAlerts()
     {
         var loc = Loc.Current;
-        var which = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var pills = new List<UIElement>(6);
         foreach (var type in Enum.GetValues<PrayerType>())
         {
-            var check = new CheckBox { Content = loc.PrayerName(type), IsChecked = S.AlertOn(type), MinWidth = 0, Margin = new Thickness(0, 0, 8, 0) };
-            check.Click += (_, _) => Set(s => s.WithAlert(type, check.IsChecked == true));
-            which.Children.Add(check);
+            var pType = type;
+            bool on = S.AlertOn(pType);
+            var icon = SirajVectorIcon.Make(on ? "notifications" : "notifications_off", 14,
+                Kit.B(on ? "SirajPrimaryBrush" : "SirajOnSurfaceVariantBrush"));
+            var label = Kit.Text(loc.PrayerName(pType), "SirajCaption", 12.5, bold: on,
+                brush: Kit.B(on ? "SirajPrimaryBrush" : "SirajOnSurfaceVariantBrush"));
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+            row.Children.Add(icon);
+            row.Children.Add(label);
+
+            Button? pillBtn = null;
+            pillBtn = Kit.CardButton(row, () =>
+            {
+                bool next = !S.AlertOn(pType);
+                Set(s => s.WithAlert(pType, next));
+                icon.IconKey = next ? "notifications" : "notifications_off";
+                icon.Brush = Kit.B(next ? "SirajPrimaryBrush" : "SirajOnSurfaceVariantBrush");
+                label.Foreground = Kit.B(next ? "SirajPrimaryBrush" : "SirajOnSurfaceVariantBrush");
+                label.FontWeight = next ? FontWeights.SemiBold : FontWeights.Normal;
+                if (pillBtn != null)
+                {
+                    var bg = Kit.Clone(next ? "SirajPrimarySoftBrush" : "SirajGlassPillBrush");
+                    pillBtn.Background = bg;
+                    pillBtn.Resources["ButtonBackground"] = Kit.Clone(bg);
+                }
+            }, loc.PrayerName(pType), background: on ? "SirajPrimarySoftBrush" : "SirajGlassPillBrush",
+                padding: new Thickness(12, 9, 12, 9), subtle: true);
+            pillBtn.CornerRadius = new CornerRadius(11);
+            pills.Add(pillBtn);
         }
-        yield return Ui.Row(loc["onboarding_alerts_which"], null,
-            new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = which }, stack: true);
+        yield return Ui.Row(loc["onboarding_alerts_which"], null, Kit.Columns(130, 8, pills), stack: true);
 
         yield return Ui.Row(loc["win_alert_type"], null,
             Ui.Segments<string>([("azan", loc["reminders_mode_full_azan"]), ("notification", loc["reminders_mode_tone_only"]), ("silent", loc["reminders_mode_silent"])],
                 S.AlertType, v => Set(s => s with { AlertType = v })));
 
         var voices = AdhanVoices.All.Select(v => (v.Id, v.Name(loc.Language))).ToList();
-        var voice = Ui.Choice<string>(voices, AdhanVoices.Find(S.AdhanVoice).Id, v => Set(s => s with { AdhanVoice = v }), 270);
+        var voice = Ui.Choice<string>(voices, AdhanVoices.Find(S.AdhanVoice).Id, v => Set(s => s with { AdhanVoice = v }), 250);
         _listen = Ui.Button(loc["reminders_preview_audio"], () =>
         {
             if (App.Adhan.IsPlaying) App.Adhan.Stop();
@@ -873,7 +941,7 @@ public sealed partial class SettingsPage : Page
 
         yield return Ui.Row(loc["fajr_adhan_title"], loc["win_fajr_adhan_desc"], Ui.Toggle(S.FajrAdhan, v => Set(s => s with { FajrAdhan = v })));
 
-        var volume = new Slider { Minimum = 0, Maximum = 100, Value = S.AdhanVolume, Width = 220, StepFrequency = 5 };
+        var volume = new Slider { Minimum = 0, Maximum = 100, Value = S.AdhanVolume, Width = 200, StepFrequency = 5 };
         volume.ValueChanged += (_, args) => Set(s => s with { AdhanVolume = (int)args.NewValue });
         yield return Ui.Row(loc["win_volume"], null, volume);
 
@@ -892,7 +960,7 @@ public sealed partial class SettingsPage : Page
         if (_voicePortraitSlot == null) return;
         var voice = AdhanVoices.Find(S.AdhanVoice);
         string? file = ListeningLibrary.PortraitForAdhan(voice.Id);
-        _voicePortraitSlot.Content = PortraitAvatar.Create(file != null ? $"Portraits/{file}" : null, voice.Name(Loc.Current.Language), 40, 12);
+        _voicePortraitSlot.Content = PortraitAvatar.Create(file != null ? $"Portraits/{file}" : null, voice.Name(Loc.Current.Language), 38, 11);
     }
 
     private static void TestAdhan()
@@ -923,13 +991,11 @@ public sealed partial class SettingsPage : Page
 
     private void UpdatePlace()
     {
+        if (_placeText == null) return;
         var loc = Loc.Current;
         var place = S.Location;
-        string display = place == null ? loc["settings_not_set"]
+        _placeText.Text = place == null ? loc["settings_not_set"]
             : place.DisplayName(loc.Language) ?? loc["win_location_coordinates"];
-        if (_quickPlaceSub != null) _quickPlaceSub.Text = display;
-        if (_placeText == null) return;
-        _placeText.Text = display;
         if (place != null && _locateStatus != null)
             _locateStatus.Text = loc.Digitize($"{place.Latitude:0.0000}, {place.Longitude:0.0000}") + loc.Sep + place.TimeZone;
     }

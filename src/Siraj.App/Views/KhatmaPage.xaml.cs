@@ -180,7 +180,7 @@ public sealed partial class KhatmaPage : Page
         pills.Children.Add(Kit.Pill(loc.Format("kh_finishes_on", HijriText.Gregorian(summary.ProjectedEnd, loc.Language, eastern, "d MMM")),
             "SirajPrimarySoftBrush", "SirajPrimaryBrush"));
         if (summary.Streak > 0)
-            pills.Children.Add(Kit.Pill($"{loc["fasting_stat_streak"]}: {loc.Number(summary.Streak)}", "SirajGoldSoftBrush", "SirajGoldBrush"));
+            pills.Children.Add(Kit.Pill($"{loc["kh_streak"]}: {loc.Number(summary.Streak)}", "SirajGoldSoftBrush", "SirajGoldBrush"));
         stats.Children.Add(pills);
         Grid.SetColumn(stats, 1);
         topGrid.Children.Add(stats);

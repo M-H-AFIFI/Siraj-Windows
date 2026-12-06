@@ -25,7 +25,6 @@ public sealed partial class MainWindow : Window
         new("prayer", "nav_prayer", "nav_prayer", "nav_prayer_filled"),
         new("quran", "nav_quran", "nav_quran", "nav_quran_filled"),
         new("listen", "quick_listen", "quick_listen", "quick_listen"),
-        new("worship", "nav_azkar", "nav_worship", "nav_worship_filled"),
     ];
 
     private static readonly NavSpec[] FooterNav =
@@ -67,7 +66,7 @@ public sealed partial class MainWindow : Window
         }
         PlaceWindow();
 
-        BrandBadge.Child = SirajVectorIcon.Make("emblem", 22, Kit.B("SirajOnPrimaryBrush"));
+        LocationPill.Click += (_, _) => Navigate("settings");
         NavDock.Shadow = new ThemeShadow();
         NavDock.Translation = new Vector3(0, 0, 16);
         ElementCompositionPreview.SetIsTranslationEnabled(ActivePill, true);
@@ -145,9 +144,9 @@ public sealed partial class MainWindow : Window
         bool want = width < 900;
         if (want == _compact) return;
         _compact = want;
-        NavDock.Width = _compact ? 72 : 216;
+        NavDock.Width = _compact ? 68 : 212;
         BrandLabels.Visibility = _compact ? Visibility.Collapsed : Visibility.Visible;
-        BrandHeader.Padding = _compact ? new Thickness(6, 4, 6, 14) : new Thickness(8, 4, 8, 16);
+        LocationPill.Padding = _compact ? new Thickness(0, 8, 0, 8) : new Thickness(10, 8, 10, 8);
         foreach (var item in _navButtons.Values)
         {
             item.Label.Visibility = _compact ? Visibility.Collapsed : Visibility.Visible;
@@ -303,7 +302,6 @@ public sealed partial class MainWindow : Window
         Root.FlowDirection = loc.IsRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         TitleText.Text = loc["app_name"];
         AppWindow.Title = loc["app_name"];
-        BrandTitle.Text = loc["app_name"];
         UpdateBrandSubtitle();
         BuildNavRail();
 
@@ -477,7 +475,13 @@ public sealed partial class MainWindow : Window
     {
         var loc = Loc.Current;
         var place = App.Clock.Place;
-        BrandSub.Text = place?.DisplayName(loc.Language) ?? loc["dashboard_greeting"];
+        string city = place?.DisplayName(loc.Language) ?? loc["dashboard_location_action"];
+        BrandSub.Text = city;
+        var today = place?.Today(App.Clock.Now) ?? DateOnly.FromDateTime(DateTime.Now);
+        bool eastern = Core.Text.Digits.UseEastern(App.Settings.Current.NumeralSystem, loc.Language);
+        var hijri = Core.Hijri.HijriCalendars.Current.ToHijri(today);
+        BrandHijri.Text = Core.Text.HijriText.Format(hijri, loc.Language, eastern);
+        ToolTipService.SetToolTip(LocationPill, $"{city} · {BrandHijri.Text}");
     }
 
     private void BuildNavRail()
@@ -526,8 +530,8 @@ public sealed partial class MainWindow : Window
 
         var btn = new Button
         {
-            Content = row, Height = 44, Padding = new Thickness(12, 0, 12, 0),
-            CornerRadius = new CornerRadius(16),
+            Content = row, Height = 42, Padding = new Thickness(12, 0, 12, 0),
+            CornerRadius = new CornerRadius(12),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Background = new SolidColorBrush(Colors.Transparent),
@@ -546,7 +550,7 @@ public sealed partial class MainWindow : Window
     {
         "reader" or "khatma" => "quran",
         "radio" => "listen",
-        "adhkar" or "tasbih" or "hadith" or "names" or "fasting" or "zakat" or "calendar" => "worship",
+        "calendar" => "prayer",
         _ => page,
     };
 
@@ -557,7 +561,7 @@ public sealed partial class MainWindow : Window
     }
 
     private static bool IsSubpage(string page) => page is
-        "reader" or "khatma" or "radio" or "adhkar" or "tasbih" or "hadith" or "names" or "fasting" or "zakat" or "calendar";
+        "reader" or "khatma" or "radio" or "calendar";
 
     private static int PrimaryIndexOf(string page)
     {
@@ -585,7 +589,7 @@ public sealed partial class MainWindow : Window
             }
             var fg = Kit.B(active ? "SirajPrimaryBrush" : "SirajOnSurfaceVariantBrush");
             item.Label.Foreground = fg;
-            item.Label.FontWeight = active ? FontWeights.Bold : FontWeights.Medium;
+            item.Label.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
             item.Icon.IconKey = active ? item.Spec.FilledIcon : item.Spec.OutlineIcon;
             item.Icon.Brush = fg;
 
@@ -597,8 +601,7 @@ public sealed partial class MainWindow : Window
             if (item.Spec.IsFooter)
             {
                 item.Btn.Background = active ? Kit.Clone("SirajPrimarySoftBrush") : new SolidColorBrush(Colors.Transparent);
-                item.Btn.BorderBrush = active ? Kit.Clone("SirajPrimaryBorderBrush") : new SolidColorBrush(Colors.Transparent);
-                item.Btn.BorderThickness = new Thickness(active ? 1 : 0);
+                item.Btn.BorderThickness = new Thickness(0);
             }
         }
 
@@ -608,7 +611,7 @@ public sealed partial class MainWindow : Window
         if (primaryIndex >= 0)
         {
             ActivePill.Visibility = Visibility.Visible;
-            float targetY = primaryIndex * 48f; // 44px button + 4px stack spacing
+            float targetY = primaryIndex * 46f; // 42px button + 4px stack spacing
             var target = new Vector3(0, targetY, 0);
             if (!animatePill || !Kit.Motion || !_pillVisible)
             {
@@ -687,13 +690,6 @@ public sealed partial class MainWindow : Window
             "khatma" => typeof(KhatmaPage),
             "listen" => typeof(ListenPage),
             "radio" => typeof(RadioPage),
-            "worship" => typeof(WorshipPage),
-            "adhkar" => typeof(AdhkarPage),
-            "tasbih" => typeof(TasbihPage),
-            "hadith" => typeof(HadithPage),
-            "names" => typeof(NamesPage),
-            "fasting" => typeof(FastingPage),
-            "zakat" => typeof(ZakatPage),
             "calendar" => typeof(CalendarPage),
             _ => typeof(PrayerPage),
         };

@@ -103,7 +103,7 @@ public sealed partial class RadioPage : Page
                 Children =
                 {
                     Kit.Text(loc["radio_no_results"], "SirajHeading"),
-                    Kit.Text(loc["adhkar_radio_no_results_hint"], "SirajCaption"),
+                    Kit.Text(loc["radio_no_results"], "SirajCaption"),
                 },
             }));
             return;
@@ -165,7 +165,7 @@ public sealed partial class RadioPage : Page
         if (playing) titleRow.Children.Add(new EqualizerBars(13) { IsActive = true });
         info.Children.Add(titleRow);
 
-        var desc = Kit.Text(buffering ? loc["adhkar_radio_connecting"] : station.Description(loc.Language), "SirajCaption", 12);
+        var desc = Kit.Text(buffering ? loc["radio_connecting"] : station.Description(loc.Language), "SirajCaption", 12);
         desc.MaxLines = 2;
         info.Children.Add(desc);
 

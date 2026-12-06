@@ -44,20 +44,41 @@ public sealed partial class QuranPage : Page
         CancelButton.Content = loc["settings_cancel"];
 
         var listenInner = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        listenInner.Children.Add(SirajVectorIcon.Make("quick_listen", 16, Kit.B("SirajPrimaryBrush")));
-        listenInner.Children.Add(Kit.Text(loc["quick_listen"], "SirajBody", 13.5, bold: true));
+        listenInner.Children.Add(SirajVectorIcon.Make("quick_listen", 15, Kit.B("SirajPrimaryBrush")));
+        listenInner.Children.Add(Kit.Text(loc["quick_listen"], "SirajBody", 13, bold: true));
         ListenShortcut.Content = listenInner;
+        BuildEditionShortcut();
+    }
 
-        QuickJuzBtn.Content = SirajVectorIcon.Make("khatma", 18, Kit.B("SirajPrimaryBrush"));
-        ToolTipService.SetToolTip(QuickJuzBtn, loc["quran_index_tab_juz"]);
-        AutomationProperties.SetName(QuickJuzBtn, loc["quran_index_tab_juz"]);
+    private void BuildEditionShortcut()
+    {
+        var loc = Loc.Current;
+        string current = MushafEditions.Resolve(App.Settings.Current.MushafEdition);
+        EditionShortcutText.Text = loc[MushafEditions.NameKey(current)];
+        EditionShortcutMenu.Items.Clear();
+        foreach (var id in MushafEditions.All)
+        {
+            string editionId = id;
+            var item = new RadioMenuFlyoutItem
+            {
+                Text = loc[MushafEditions.NameKey(editionId)],
+                GroupName = "quran_edition",
+                IsChecked = current == editionId,
+            };
+            item.Click += (_, _) =>
+            {
+                App.Settings.Update(s => s with { MushafEdition = editionId });
+                BuildEditionShortcut();
+            };
+            EditionShortcutMenu.Items.Add(item);
+        }
     }
 
     private string CurrentKey()
     {
         var s = App.Settings.Current;
         var kh = App.Journal.Current.Khatma;
-        return $"{App.Quran.Status}|{_tab}|{s.LastRead?.Page}:{s.LastRead?.Surah}:{s.LastRead?.Ayah}|{s.Bookmarks.Count}|{kh?.CompletedDays.Count}:{kh?.TargetDays}|{App.Theme.Scheme.Primary}|{App.Theme.IsDark}|{App.Theme.IsGlass}";
+        return $"{App.Quran.Status}|{_tab}|{s.MushafEdition}|{s.LastRead?.Page}:{s.LastRead?.Surah}:{s.LastRead?.Ayah}|{s.Bookmarks.Count}|{kh?.CompletedDays.Count}:{kh?.TargetDays}|{App.Theme.Scheme.Primary}|{App.Theme.IsDark}|{App.Theme.IsGlass}";
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -122,11 +143,12 @@ public sealed partial class QuranPage : Page
 
     private void OnSettingsChanged(Core.Settings.AppSettings old, Core.Settings.AppSettings updated)
     {
-        if (old.Bookmarks != updated.Bookmarks || old.LastRead != updated.LastRead)
+        if (old.Bookmarks != updated.Bookmarks || old.LastRead != updated.LastRead || old.MushafEdition != updated.MushafEdition)
         {
             DispatcherQueue.TryEnqueue(() =>
             {
                 _builtKey = "";
+                BuildEditionShortcut();
                 Refresh();
             });
         }
@@ -146,13 +168,6 @@ public sealed partial class QuranPage : Page
             if (!string.IsNullOrEmpty(SearchBox.Text)) SearchBox.Text = "";
             ShowTab();
         });
-    }
-
-    private void OnQuickToggleJuz(object sender, RoutedEventArgs e)
-    {
-        _tab = _tab == IndexTab.Juz ? IndexTab.Surahs : IndexTab.Juz;
-        BuildTabs();
-        ShowTab();
     }
 
     private void OnOpenListen(object sender, RoutedEventArgs e) => App.MainWindowInstance?.Navigate("listen");
@@ -441,7 +456,7 @@ public sealed partial class QuranPage : Page
         grid.Children.Add(trailing);
         var row = new Border
         {
-            Child = grid, Tag = target, CornerRadius = new CornerRadius(18),
+            Child = grid, Tag = target, CornerRadius = new CornerRadius(14),
             Background = Kit.B("SirajGlassCardBrush"), BorderBrush = Kit.B("SirajGlassBorderBrush"), BorderThickness = new Thickness(1),
         };
         AutomationProperties.SetName(row, string.Join(", ", spoken.Where(t => !string.IsNullOrEmpty(t))));
@@ -473,25 +488,21 @@ public sealed partial class QuranPage : Page
 
     private static UIElement Medallion(string text)
     {
-        var grid = new Grid { Width = 42, Height = 42, VerticalAlignment = VerticalAlignment.Center };
-        grid.Children.Add(new Border
+        var num = Kit.Tabular(new TextBlock
         {
-            Width = 30, Height = 30, CornerRadius = new CornerRadius(6),
-            Background = Kit.B("SirajPrimarySoftBrush"), BorderBrush = Kit.B("SirajPrimaryBorderBrush"), BorderThickness = new Thickness(1),
-            RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5), RenderTransform = new RotateTransform { Angle = 45 },
-        });
-        grid.Children.Add(new Border
-        {
-            Width = 30, Height = 30, CornerRadius = new CornerRadius(6),
-            Background = Kit.B("SirajPrimarySoftBrush"), BorderBrush = Kit.B("SirajPrimaryBorderBrush"), BorderThickness = new Thickness(1),
-        });
-        grid.Children.Add(new TextBlock
-        {
-            Text = text, FontSize = 12.5, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center, Foreground = Kit.B("SirajPrimaryBrush"),
+            Text = text, FontSize = 13, FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = Kit.B("SirajPrimaryBrush"),
             FontFamily = (FontFamily)Application.Current.Resources["SirajFont"],
         });
-        return grid;
+        return new Border
+        {
+            Width = 38, Height = 38, CornerRadius = new CornerRadius(11),
+            Background = Kit.B("SirajPrimarySoftBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = num,
+        };
     }
 
     private static IEnumerable<Border> SurahRows(IEnumerable<Surah> surahs) => surahs.Select(SurahRow);

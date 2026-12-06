@@ -5,6 +5,6 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Background="Transparent">
     <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto">
-        <StackPanel x:Name="Body" MaxWidth="960" Padding="28,12,28,96" Spacing="4" />
+        <StackPanel x:Name="Body" MaxWidth="940" Padding="24,8,24,88" Spacing="16" />
     </ScrollViewer>
 </Page>

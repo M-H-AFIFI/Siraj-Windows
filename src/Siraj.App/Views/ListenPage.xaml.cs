@@ -13,7 +13,7 @@ namespace Siraj.App.Views;
 
 public sealed partial class ListenPage : Page
 {
-    private enum ListenFilter { All, Murattal, Mujawwad, Riwayah }
+    private enum ListenFilter { All, Murattal, Mujawwad, Teachers, Riwayah }
 
     private sealed record HubCardParts(
         string ReciterId,
@@ -235,6 +235,7 @@ public sealed partial class ListenPage : Page
             (ListenFilter.All, loc["listen_filter_all"]),
             (ListenFilter.Murattal, loc["listen_filter_murattal"]),
             (ListenFilter.Mujawwad, loc["listen_filter_mujawwad"]),
+            (ListenFilter.Teachers, loc["listen_filter_teachers"]),
             (ListenFilter.Riwayah, $"{loc["listen_riwayah_warsh_short"]} / {loc["listen_riwayah_qalun_short"]}"),
         ], _filter, f =>
         {
@@ -352,9 +353,11 @@ public sealed partial class ListenPage : Page
             }
             txt.Children.Add(nameRow);
 
-            string badge = !string.IsNullOrEmpty(reciter.Riwayah) && !reciter.Riwayah.Contains("حفص")
-                ? reciter.Riwayah
-                : reciter.StyleName(loc.Language) ?? loc["listen_filter_murattal"];
+            string badge = reciter.IsTeacher
+                ? loc["listen_filter_teachers"]
+                : !string.IsNullOrEmpty(reciter.Riwayah) && !reciter.Riwayah.Contains("حفص")
+                    ? reciter.Riwayah
+                    : reciter.StyleName(loc.Language) ?? loc["listen_filter_murattal"];
             var pill = Kit.Pill(badge, activeHere ? "SirajPrimarySoftBrush" : "SirajGlassPillBrush",
                 activeHere ? "SirajPrimaryBrush" : "SirajOnSurfaceVariantBrush");
             txt.Children.Add(pill);
@@ -647,8 +650,9 @@ public sealed partial class ListenPage : Page
         }
         return _filter switch
         {
-            ListenFilter.Murattal => string.Equals(r.Style, "Murattal", StringComparison.OrdinalIgnoreCase) && (r.Riwayah == null || r.Riwayah.Contains("حفص")),
-            ListenFilter.Mujawwad => string.Equals(r.Style, "Mujawwad", StringComparison.OrdinalIgnoreCase) || string.Equals(r.Style, "Muallim", StringComparison.OrdinalIgnoreCase),
+            ListenFilter.Murattal => !r.IsTeacher && string.Equals(r.Style, "Murattal", StringComparison.OrdinalIgnoreCase) && (r.Riwayah == null || r.Riwayah.Contains("حفص")),
+            ListenFilter.Mujawwad => !r.IsTeacher && (string.Equals(r.Style, "Mujawwad", StringComparison.OrdinalIgnoreCase) || string.Equals(r.Style, "Muallim", StringComparison.OrdinalIgnoreCase)),
+            ListenFilter.Teachers => r.IsTeacher,
             ListenFilter.Riwayah => r.Riwayah != null && !r.Riwayah.Contains("حفص"),
             _ => true,
         };

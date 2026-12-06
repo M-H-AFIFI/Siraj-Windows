@@ -315,7 +315,7 @@ public sealed class FullPlayerOverlay : UserControl
             _artSlot.Content = PortraitAvatar.Create(st.ArtworkFile, st.Name(loc.Language), 210, 28, activeRing: App.Media.IsPlaying);
             _title.Text = st.Name(loc.Language);
             _artist.Text = st.Description(loc.Language);
-            _pills.Children.Add(Kit.Pill(App.Media.IsBuffering ? loc["adhkar_radio_connecting"] : loc["radio_live_badge"], "SirajPrimarySoftBrush", "SirajPrimaryBrush"));
+            _pills.Children.Add(Kit.Pill(App.Media.IsBuffering ? loc["radio_connecting"] : loc["radio_live_badge"], "SirajPrimarySoftBrush", "SirajPrimaryBrush"));
         }
         else if (App.Media.CurrentTrack is { } tr)
         {
