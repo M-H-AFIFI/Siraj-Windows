@@ -81,7 +81,7 @@ internal sealed class UpdateService : IDisposable
         var attr = Assembly.GetExecutingAssembly()
             .GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(a => a.Key == "SirajUpdateSource")?.Value;
-        return string.IsNullOrWhiteSpace(attr) ? "M-H-AFIFI/Siraj" : attr.Trim();
+        return string.IsNullOrWhiteSpace(attr) ? "M-H-AFIFI/Siraj-Windows" : attr.Trim();
     }
 
     public void StartBackgroundCheck()

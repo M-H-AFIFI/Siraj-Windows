@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Prayer times, Adhan alerts, and the Madinah Mushaf for Windows.
+  Prayer times, Adhan alerts, and the Mushaf for Windows.
 </p>
 
 <p align="center">
@@ -19,18 +19,17 @@
 
 ---
 
-Siraj is a WinUI 3 app for Windows 10 (1809+) and Windows 11. Prayer times, Hijri dates, and background Adhan alerts run locally on your PC with no account and no tracking. Closing the window leaves it in the system tray so Adhan alerts, desktop widgets, and the taskbar prayer bar keep running.
+Siraj is a WinUI 3 desktop app for Windows 10 (1809+) and Windows 11. Prayer times, Hijri dates, and background Adhan alerts run locally on your PC with no account and no tracking. Closing the window leaves it quietly in the system tray so Adhan alerts, desktop widgets, and the taskbar prayer bar keep running.
 
 ## Features
 
-- Prayer dashboard with a live sky card, standard calculation methods, Shafi/Hanafi Asr, and minute offsets.
+- Prayer dashboard with a live sky card, standard calculation methods, Shafi/Hanafi Asr, and per-prayer minute offsets.
 - Background Adhan alerts from the system tray with pre-prayer reminders, Fajr Adhan support, and optional full-length recordings.
 - Movable Windows taskbar prayer bar with a schedule flyout, plus pinned desktop widgets.
-- Offline Madinah Mushaf reader in single or two-page spread view with search, bookmarks, Tafsir Al-Muyassar, and Khatma tracking.
-- Verse-by-verse and full-surah Quran recitation alongside live Quran radio streams.
-- Daily Adhkar with progress tracking, Tasbih, Hadith collections, the 99 Names of Allah, Fasting log, and Zakat calculator.
+- Offline Mushaf reader in single or two-page spread view supporting Madinah 1405H, Madinah 1441H, color-coded Tajweed 1441H, IndoPak, and Shamarly prints, plus paper-curl page turns, hands-free auto-scroll, search, bookmarks, Tafsir Al-Muyassar, and Khatma tracking.
+- Verse-by-verse, full-surah, and teacher Quran recitations alongside live Quran radio streams and optional ambient audio.
 - Regional Hijri calendar supporting Umm al-Qura and country-specific sighting modes.
-- Light, dark, and AMOLED themes with 12 accent palettes, optional live backgrounds, and English, Arabic (RTL), Turkish, and Urdu UI.
+- Light, dark, and AMOLED themes with 16 accent palettes, optional live backgrounds, and English, Arabic (RTL), Turkish, and Urdu UI.
 
 ## Screenshots
 
@@ -41,7 +40,7 @@ Siraj is a WinUI 3 app for Windows 10 (1809+) and Windows 11. Prayer times, Hijr
   </tr>
   <tr>
     <td align="center"><sub>Prayer dashboard &amp; sky card</sub></td>
-    <td align="center"><sub>Madinah Mushaf reader</sub></td>
+    <td align="center"><sub>Mushaf reader</sub></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/taskbar.png" alt="Customizable taskbar prayer bar settings" /></td>
@@ -59,14 +58,14 @@ Siraj is a WinUI 3 app for Windows 10 (1809+) and Windows 11. Prayer times, Hijr
 
 ## Download
 
-Grab the latest installer from [GitHub Releases](https://github.com/M-H-AFIFI/Siraj/releases/latest):
+Grab the latest installer from [GitHub Releases](https://github.com/M-H-AFIFI/Siraj-Windows/releases/latest):
 
 - `SirajSetup-<version>-x64.exe` for standard 64-bit Intel and AMD PCs.
 - `SirajSetup-<version>-arm64.exe` for Windows on ARM devices.
 
 Both installers bundle the .NET runtime and Windows App SDK, and install per user under `%LOCALAPPDATA%\Programs\Siraj` without an administrator prompt. You can check any download against `SHA256SUMS.txt` using `certutil -hashfile SirajSetup-<version>-x64.exe SHA256`.
 
-Siraj checks for updates automatically (or anytime in Settings -> Updates), verifies the installer checksum, and updates in place without touching your settings or downloaded Mushaf pages.
+Siraj checks for updates automatically (or anytime in Settings -> System & About), verifies the installer checksum, and updates in place without touching your settings or downloaded Mushaf pages.
 
 Unattended or machine-wide install switches:
 
@@ -89,8 +88,8 @@ Prerequisites:
 Clone and build:
 
 ```powershell
-git clone https://github.com/M-H-AFIFI/Siraj.git
-cd Siraj
+git clone https://github.com/M-H-AFIFI/Siraj-Windows.git
+cd Siraj-Windows
 
 # Run core unit tests
 dotnet test tests/Siraj.Core.Tests

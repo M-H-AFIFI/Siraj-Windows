@@ -11,7 +11,7 @@ Set-Location $PSScriptRoot
 
 $props = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup
 $version = $props.Version
-$updateSource = if ($props.UpdateSource) { $props.UpdateSource.Trim() } else { "M-H-AFIFI/Siraj" }
+$updateSource = if ($props.UpdateSource) { $props.UpdateSource.Trim() } else { "M-H-AFIFI/Siraj-Windows" }
 
 function Find-Iscc {
     $cmd = Get-Command iscc -ErrorAction SilentlyContinue

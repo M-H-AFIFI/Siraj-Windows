@@ -7,8 +7,8 @@
     <Company>Siraj</Company>
     <Product>Siraj</Product>
     <Copyright>Copyright (c) 2026 Mohamed</Copyright>
-    <Version>1.1.0</Version>
-    <UpdateSource>M-H-AFIFI/Siraj</UpdateSource>
+    <Version>1.2.0</Version>
+    <UpdateSource>M-H-AFIFI/Siraj-Windows</UpdateSource>
     <Deterministic>true</Deterministic>
   </PropertyGroup>
 </Project>
