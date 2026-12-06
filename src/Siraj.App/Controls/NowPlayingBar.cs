@@ -11,6 +11,7 @@ namespace Siraj.App.Controls;
 
 public sealed class NowPlayingBar : UserControl
 {
+    private readonly Grid _animHost;
     private readonly Border _shell;
     private readonly ContentControl _artSlot = new();
     private readonly TextBlock _title = new() { FontWeight = FontWeights.Bold, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, MaxLines = 1 };
@@ -144,8 +145,10 @@ public sealed class NowPlayingBar : UserControl
             Child = wrapper,
             MinWidth = 440,
         };
-        ElementCompositionPreview.SetIsTranslationEnabled(_shell, true);
-        Content = _shell;
+        _animHost = new Grid();
+        _animHost.Children.Add(_shell);
+        ElementCompositionPreview.SetIsTranslationEnabled(_animHost, true);
+        Content = _animHost;
 
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -199,7 +202,7 @@ public sealed class NowPlayingBar : UserControl
             {
                 _visible = false;
                 int token = ++_animToken;
-                Kit.AnimateOut(_shell, 0, 14, 0.97f, 110, () =>
+                Kit.AnimateOut(_animHost, 0, 14, 0.97f, 110, () =>
                 {
                     if (_animToken == token && !_visible) Visibility = Visibility.Collapsed;
                 });
@@ -212,7 +215,7 @@ public sealed class NowPlayingBar : UserControl
             _visible = true;
             _animToken++;
             Visibility = Visibility.Visible;
-            Kit.AnimateIn(_shell, 0, 14, 0.97f, 150);
+            Kit.AnimateIn(_animHost, 0, 14, 0.97f, 150);
         }
 
         string? activeAmbName = App.Media.ActiveAmbientId is { } ambId &&

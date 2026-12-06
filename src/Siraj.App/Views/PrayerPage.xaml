@@ -5,8 +5,12 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:Siraj.App.Controls"
     Background="Transparent">
-    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto">
-        <StackPanel MaxWidth="1160" Padding="24,6,24,88" Spacing="18">
+    <ScrollViewer x:Name="Scroller"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  HorizontalScrollMode="Disabled">
+        <Grid HorizontalAlignment="Stretch">
+            <StackPanel MaxWidth="1160" HorizontalAlignment="Stretch" Padding="24,6,24,88" Spacing="18">
 
             <controls:SkyCard />
 
@@ -67,6 +71,7 @@
                     </Border>
                 </StackPanel>
             </Grid>
-        </StackPanel>
+            </StackPanel>
+        </Grid>
     </ScrollViewer>
 </Page>

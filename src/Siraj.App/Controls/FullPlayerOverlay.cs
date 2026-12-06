@@ -18,6 +18,7 @@ public sealed class FullPlayerOverlay : UserControl
     private static readonly Stopwatch BreatheClock = Stopwatch.StartNew();
 
     private readonly Border _backdrop;
+    private readonly Grid _cardHost;
     private readonly Border _card;
     private readonly Border _artHalo;
     private readonly TextBlock _sourceHeading = Kit.Text("", "SirajCaption", 12);
@@ -219,18 +220,29 @@ public sealed class FullPlayerOverlay : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             Child = scroller,
         };
-        ElementCompositionPreview.SetIsTranslationEnabled(_card, true);
+
+        // Keep Composition translation/scale animations on _cardHost so they never clash with _card's ThemeShadow Translation.
+        _cardHost = new Grid
+        {
+            Margin = new Thickness(24, 14, 24, 20),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _cardHost.Children.Add(_card);
+        ElementCompositionPreview.SetIsTranslationEnabled(_cardHost, true);
 
         _backdrop = new Border
         {
             Background = new SolidColorBrush(ColorHelper.FromArgb(156, 4, 8, 14)),
-            Padding = new Thickness(24, 14, 24, 20),
-            Child = _card,
         };
         _backdrop.Tapped += (_, e) =>
         {
             if (ReferenceEquals(e.OriginalSource, _backdrop)) Close();
         };
+
+        var root = new Grid();
+        root.Children.Add(_backdrop);
+        root.Children.Add(_cardHost);
         KeyDown += (_, e) =>
         {
             if (e.Key == Windows.System.VirtualKey.Escape)
@@ -239,7 +251,7 @@ public sealed class FullPlayerOverlay : UserControl
                 e.Handled = true;
             }
         };
-        Content = _backdrop;
+        Content = root;
 
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -324,7 +336,7 @@ public sealed class FullPlayerOverlay : UserControl
         Refresh();
         OpenChanged?.Invoke(true);
         Kit.AnimateIn(_backdrop, 0, 0, 1f, 115);
-        Kit.AnimateIn(_card, 0, 14, 0.975f, 150);
+        Kit.AnimateIn(_cardHost, 0, 14, 0.975f, 150);
         SetBreathing(Views.MainWindow.IsActive && App.Media.IsAnyPlaying && Kit.Motion);
     }
 
@@ -337,7 +349,7 @@ public sealed class FullPlayerOverlay : UserControl
         OpenChanged?.Invoke(false);
         int token = ++_animToken;
         Kit.FadeTo(_backdrop, 0f, 100);
-        Kit.AnimateOut(_card, 0, 12, 0.975f, 100, () =>
+        Kit.AnimateOut(_cardHost, 0, 12, 0.975f, 100, () =>
         {
             if (_animToken == token && !_isOpen) Visibility = Visibility.Collapsed;
         });
