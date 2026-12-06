@@ -2,9 +2,29 @@ namespace Siraj.Core.Theme;
 
 public static partial class Palettes
 {
-    public static readonly IReadOnlyList<string> Names = ["Emerald", "Lime", "Olive", "TealCaspian", "OceanBlue", "RoyalIndigo", "Slate", "Rose", "Burgundy", "Coffee", "Sand", "Gold"];
+    public static readonly IReadOnlyList<string> Names =
+    [
+        "Emerald", "Lime", "Olive", "TealCaspian",
+        "OceanBlue", "RoyalIndigo", "Slate", "Silver",
+        "White", "Rose", "Red", "Burgundy",
+        "Coffee", "Sand", "Gold", "Colorful",
+    ];
 
-    private static readonly Dictionary<string, (PaletteRoles Light, PaletteRoles Dark)> Base = new()
+    private static readonly Dictionary<string, uint> LightSwatches = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["White"] = 0xFFF8FAFC,
+        ["Silver"] = 0xFFC8D0DC,
+        ["Red"] = 0xFFDC2626,
+        ["Colorful"] = 0xFF6366F1,
+        ["Gold"] = 0xFFD4A017,
+        ["Sand"] = 0xFFC9A96E,
+        ["Coffee"] = 0xFF9A6A45,
+        ["Lime"] = 0xFF65A30D,
+        ["Olive"] = 0xFF7D8735,
+        ["TealCaspian"] = 0xFF0D9488,
+    };
+
+    private static readonly Dictionary<string, (PaletteRoles Light, PaletteRoles Dark)> Base = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Emerald"] = (new(0xFF059669, 0xFFFFFFFF, 0xFFD1FAE5, 0xFF064E3B, 0xFFF9FAFB, 0xFFFFFFFF, 0xFFF3F4F6, 0xFF111827, 0xFF111827),
                   new(0xFF34D399, 0xFF064E3B, 0xFF064E3B, 0xFFA7F3D0, 0xFF121212, 0xFF1E1E1E, 0xFF282828, 0xFFEDEAE5, 0xFFEDEAE5)),
@@ -20,8 +40,14 @@ public static partial class Palettes
                   new(0xFF818CF8, 0xFF1E1B4B, 0xFF1E1B4B, 0xFFC7D2FE, 0xFF121212, 0xFF1E1E1E, 0xFF282828, 0xFFEDEAE5, 0xFFEDEAE5)),
         ["Slate"] = (new(0xFF475569, 0xFFFFFFFF, 0xFFE2E8F0, 0xFF1E293B, 0xFFF8FAFC, 0xFFFFFFFF, 0xFFEEF1F5, 0xFF0F172A, 0xFF0F172A),
                   new(0xFFA8B5C7, 0xFF1E293B, 0xFF334155, 0xFFE2E8F0, 0xFF121212, 0xFF1E1E1E, 0xFF282828, 0xFFEDEAE5, 0xFFEDEAE5)),
+        ["Silver"] = (new(0xFF4B5563, 0xFFFFFFFF, 0xFFE5E9F0, 0xFF1F242D, 0xFFF8F9FB, 0xFFFFFFFF, 0xFFEEF1F6, 0xFF111827, 0xFF111827),
+                  new(0xFFD5DCE6, 0xFF1F242D, 0xFF2A303B, 0xFFE5E9F0, 0xFF121212, 0xFF1E1E1E, 0xFF282C34, 0xFFEDEAE5, 0xFFEDEAE5)),
+        ["White"] = (new(0xFF27272A, 0xFFFFFFFF, 0xFFF4F4F5, 0xFF18181B, 0xFFFAFAFA, 0xFFFFFFFF, 0xFFF4F4F5, 0xFF18181B, 0xFF18181B),
+                  new(0xFFF4F4F5, 0xFF18181B, 0xFF27272A, 0xFFF4F4F5, 0xFF121212, 0xFF1E1E1E, 0xFF27272A, 0xFFF4F4F5, 0xFFF4F4F5)),
         ["Rose"] = (new(0xFFDB2777, 0xFFFFFFFF, 0xFFFCE7F3, 0xFF70073B, 0xFFF9FAFB, 0xFFFFFFFF, 0xFFF3F4F6, 0xFF111827, 0xFF111827),
                   new(0xFFF472B6, 0xFF500724, 0xFF500724, 0xFFFBCFE8, 0xFF121212, 0xFF1E1E1E, 0xFF282828, 0xFFEDEAE5, 0xFFEDEAE5)),
+        ["Red"] = (new(0xFFB91C1C, 0xFFFFFFFF, 0xFFFEE2E2, 0xFF450A0A, 0xFFFAF8F8, 0xFFFFFFFF, 0xFFF6EDED, 0xFF1F1212, 0xFF1F1212),
+                  new(0xFFF87171, 0xFF450A0A, 0xFF450A0A, 0xFFFEE2E2, 0xFF121212, 0xFF1E1E1E, 0xFF282828, 0xFFEDEAE5, 0xFFEDEAE5)),
         ["Burgundy"] = (new(0xFF8E2C3E, 0xFFFFFFFF, 0xFFF8E1E4, 0xFF4A0F1C, 0xFFFBF7F7, 0xFFFFFFFF, 0xFFF4E9EA, 0xFF24161A, 0xFF24161A),
                   new(0xFFF2A7A9, 0xFF4A0F1C, 0xFF5C1A26, 0xFFFADADD, 0xFF121212, 0xFF1E1E1E, 0xFF282828, 0xFFEDEAE5, 0xFFEDEAE5)),
         ["Coffee"] = (new(0xFF7B4F2F, 0xFFFFFFFF, 0xFFF6EBE1, 0xFF3D2415, 0xFFFBF8F5, 0xFFFFFFFF, 0xFFF3ECE5, 0xFF231A14, 0xFF231A14),
@@ -30,5 +56,7 @@ public static partial class Palettes
                   new(0xFFE2C793, 0xFF3A2B12, 0xFF4A3A1F, 0xFFF3E3C2, 0xFF14120E, 0xFF1F1C16, 0xFF2A261F, 0xFFEDE6DA, 0xFFEDE6DA)),
         ["Gold"] = (new(0xFF946F00, 0xFFFFFFFF, 0xFFFBEFC9, 0xFF3D2C00, 0xFFFBF8EE, 0xFFFFFFFF, 0xFFF6EED8, 0xFF2B2410, 0xFF2B2410),
                   new(0xFFF0C24B, 0xFF3D2C00, 0xFF4A3800, 0xFFFBE7B0, 0xFF121212, 0xFF1E1E1E, 0xFF282828, 0xFFEDEAE5, 0xFFEDEAE5)),
+        ["Colorful"] = (new(0xFF4F5BD5, 0xFFFFFFFF, 0xFFE6E9FF, 0xFF1D2259, 0xFFF9FAFE, 0xFFFFFFFF, 0xFFF1F3FB, 0xFF141829, 0xFF141829),
+                  new(0xFF93A5FD, 0xFF1D2259, 0xFF212654, 0xFFE6E9FF, 0xFF12131A, 0xFF1B1D28, 0xFF252838, 0xFFEDEFF8, 0xFFEDEFF8)),
     };
 }

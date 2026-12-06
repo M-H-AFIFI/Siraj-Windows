@@ -79,12 +79,6 @@ public class PrayerTimesTest
     }
 
     [Fact]
-    public void QiblaDirectionFromCairo()
-    {
-        Assert.InRange(Qibla.Direction(new Coordinates(30.0444, 31.2357)), 135.5, 136.5);
-    }
-
-    [Fact]
     public void RecommendsMethodAndMadhabByCountry()
     {
         Assert.Equal("Egyptian", CalculationMethods.RecommendedFor("eg"));

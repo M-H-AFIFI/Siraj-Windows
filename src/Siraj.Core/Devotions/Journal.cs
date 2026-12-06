@@ -5,29 +5,7 @@ namespace Siraj.Core.Devotions;
 
 public sealed class Journal
 {
-    public Dictionary<string, AdhkarProgress> Adhkar { get; set; } = [];
-    public TasbihState Tasbih { get; set; } = new();
-    public Dictionary<string, string> Fasts { get; set; } = [];
-    public ZakatInputs Zakat { get; set; } = new();
     public Quran.KhatmaState? Khatma { get; set; }
-}
-
-public sealed class AdhkarProgress
-{
-    public string Day { get; set; } = "";
-    public Dictionary<int, int> Counts { get; set; } = [];
-}
-
-public sealed class TasbihState
-{
-    public int Phrase { get; set; }
-    public int Count { get; set; }
-    public Dictionary<int, int> Goals { get; set; } = [];
-    public List<TasbihPhrase> Custom { get; set; } = [];
-    public string Day { get; set; } = "";
-    public int Today { get; set; }
-    public long Total { get; set; }
-    public bool Sound { get; set; } = true;
 }
 
 [JsonSourceGenerationOptions(WriteIndented = false, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -60,14 +38,7 @@ public sealed class JournalStore : IDisposable
         try
         {
             if (!File.Exists(_path)) return new Journal();
-            var read = JsonSerializer.Deserialize(File.ReadAllText(_path), JournalJson.Default.Journal) ?? new Journal();
-            read.Adhkar ??= [];
-            read.Tasbih ??= new TasbihState();
-            read.Tasbih.Goals ??= [];
-            read.Tasbih.Custom ??= [];
-            read.Fasts ??= [];
-            read.Zakat ??= new ZakatInputs();
-            return read;
+            return JsonSerializer.Deserialize(File.ReadAllText(_path), JournalJson.Default.Journal) ?? new Journal();
         }
         catch (Exception)
         {
@@ -118,24 +89,6 @@ public sealed class JournalStore : IDisposable
         }
         lock (_lock) _dirty = true;
     }
-
-    public IReadOnlyDictionary<int, int> AdhkarCounts(string key, DateOnly day)
-    {
-        lock (_lock)
-            return Current.Adhkar.TryGetValue(key, out var p) && p.Day == Fasting.Key(day) ? new Dictionary<int, int>(p.Counts) : [];
-    }
-
-    public void SetAdhkarCount(string key, DateOnly day, int id, int count) => Update(j =>
-    {
-        var dayKey = Fasting.Key(day);
-        if (!j.Adhkar.TryGetValue(key, out var p) || p.Day != dayKey) j.Adhkar[key] = p = new AdhkarProgress { Day = dayKey };
-        if (count <= 0)
-            p.Counts.Remove(id);
-        else
-            p.Counts[id] = count;
-    });
-
-    public void ResetAdhkar(string key) => Update(j => j.Adhkar.Remove(key));
 
     public void Dispose()
     {

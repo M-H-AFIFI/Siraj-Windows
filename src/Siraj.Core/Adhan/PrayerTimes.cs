@@ -241,19 +241,3 @@ public sealed class PrayerTimes
         return days;
     }
 }
-
-public static class Qibla
-{
-    private static readonly Coordinates Makkah = new(21.4225241, 39.8261818);
-
-    public static double Direction(Coordinates coordinates)
-    {
-        double longitudeDelta = DoubleUtil.ToRadians(Makkah.Longitude) - DoubleUtil.ToRadians(coordinates.Longitude);
-        double latitudeRadians = DoubleUtil.ToRadians(coordinates.Latitude);
-        double term1 = Math.Sin(longitudeDelta);
-        double term2 = Math.Cos(latitudeRadians) * Math.Tan(DoubleUtil.ToRadians(Makkah.Latitude));
-        double term3 = Math.Sin(latitudeRadians) * Math.Cos(longitudeDelta);
-        double angle = Math.Atan2(term1, term2 - term3);
-        return DoubleUtil.UnwindAngle(DoubleUtil.ToDegrees(angle));
-    }
-}
