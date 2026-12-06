@@ -84,6 +84,8 @@ internal sealed class SkyGeometry : IDisposable
     public CanvasGeometry? FinialPath { get; private set; }
     public CanvasGeometry? MinaretCrescentsPath { get; private set; }
     public CanvasBitmap? ReflectionMask { get; private set; }
+    internal CanvasRenderTarget? TintedReflection;
+    internal uint TintedReflectionKey;
     public int ReflectionWidth { get; private set; }
     public int ReflectionHeight { get; private set; }
 
@@ -586,6 +588,9 @@ internal sealed class SkyGeometry : IDisposable
         MinaretCrescentsPath = null;
         ReflectionMask?.Dispose();
         ReflectionMask = null;
+        TintedReflection?.Dispose();
+        TintedReflection = null;
+        TintedReflectionKey = 0;
         foreach (var c in Clouds) c.Dispose();
         Clouds.Clear();
     }
@@ -595,23 +600,36 @@ internal sealed class SkyGeometry : IDisposable
 
 internal static class SkyRenderer
 {
-    private const float WaterPace = 0.5f;
+    private const float WaterPace = 0.55f;
     private const float RoadHead = 4.5f;
     private const float RoadSpread = 26f;
     private const int ReflectionBands = 12;
-    private const float FlightCycle = 45f;
-    private const float FlightSeconds = 19f;
-    private const float FirstFlight = 1.2f;
+    private const float FlightCycle = 26f;
+    private const float FlightSeconds = 11.2f;
+    private const float FirstFlight = 0.8f;
     private const float RestingFlight = 0.62f;
-    private const float EasedWings = 0.3f;
-    private const float MeteorCycle = 22f;
-    private const float MeteorSeconds = 1.1f;
-    private const float FirstMeteor = 3.2f;
+    private const float EasedWings = 0.24f;
+    private const float MeteorCycle = 12.5f;
+    private const float MeteorSeconds = 0.72f;
+    private const float FirstMeteor = 1.6f;
     private const float GlintCycle = 13f;
     private const float GlintDelay = 5f;
     private const float GlintSeconds = 1.3f;
     private const float RayTurnSeconds = 600f;
     private const float MistLoop = 1.8f;
+
+    private static readonly CanvasStrokeStyle RoundStroke = new()
+    {
+        StartCap = CanvasCapStyle.Round,
+        EndCap = CanvasCapStyle.Round,
+    };
+
+    private static readonly CanvasStrokeStyle RoundJoinStroke = new()
+    {
+        StartCap = CanvasCapStyle.Round,
+        EndCap = CanvasCapStyle.Round,
+        LineJoin = CanvasLineJoin.Round,
+    };
 
     private static readonly Color[] StarTints =
     [
@@ -756,12 +774,11 @@ internal static class SkyRenderer
 
         float nightness = isDay ? c.StarAlpha * 0.5f : c.StarAlpha;
         float cloudFade = c.CloudAlpha + (SkyClouds.NightCloudStrength - c.CloudAlpha) * Math.Clamp(nightness, 0f, 1f);
-        float cloudT = MathF.Floor(t * 15f) / 15f;
         SkyClouds.DrawDeck(ds, geo.Clouds, c, tw, layer: 0,
-            drift: 0.18f + cloudT * SkyClouds.CloudLoop / SkyClouds.FarLoopSeconds,
+            drift: 0.18f + t * SkyClouds.CloudLoop / SkyClouds.FarLoopSeconds,
             orb.X, orb.Y, nightness, cloudFade * 0.65f, w, h);
         SkyClouds.DrawDeck(ds, geo.Clouds, c, tw, layer: 1,
-            drift: 0.42f + cloudT * SkyClouds.CloudLoop / SkyClouds.NearLoopSeconds,
+            drift: 0.42f + t * SkyClouds.CloudLoop / SkyClouds.NearLoopSeconds,
             orb.X, orb.Y, nightness, cloudFade * 0.82f, w, h);
     }
 
@@ -1370,7 +1387,17 @@ internal static class SkyRenderer
             {
                 var horizonSky = sky.Sky.Count > 0 ? sky.Sky[^1] : Argb.Hex(0xFF010308);
                 var reflCol = ThemeService.ToColor(Argb.Lerp(Argb.Hex(0xFF010308), horizonSky, 0.08f * (1f - sky.StarAlpha)));
-                using var tinted = new TintEffect { Source = geo.ReflectionMask, Color = reflCol };
+                uint reflKey = (uint)(reflCol.A << 24 | reflCol.R << 16 | reflCol.G << 8 | reflCol.B);
+                if (geo.TintedReflection == null || geo.TintedReflectionKey != reflKey || !ReferenceEquals(geo.TintedReflection.Device, rc.Device))
+                {
+                    geo.TintedReflection?.Dispose();
+                    geo.TintedReflection = new CanvasRenderTarget(rc, geo.ReflectionWidth, geo.ReflectionHeight, 96f);
+                    using var rds = geo.TintedReflection.CreateDrawingSession();
+                    rds.Clear(Color.FromArgb(0, 0, 0, 0));
+                    using var tintFx = new TintEffect { Source = geo.ReflectionMask, Color = reflCol };
+                    rds.DrawImage(tintFx);
+                    geo.TintedReflectionKey = reflKey;
+                }
                 int band = Math.Max(1, (int)MathF.Ceiling(geo.ReflectionHeight / (float)ReflectionBands));
                 int y = 0, k = 0;
                 while (y < geo.ReflectionHeight)
@@ -1380,7 +1407,7 @@ internal static class SkyRenderer
                     float dx = animate ? (0.3f + 1.3f * deep) * u * MathF.Sin(waveTime * 1.8f + k * 1.35f) : 0f;
                     var src = new Rect(0, y, geo.ReflectionWidth, rows);
                     var dst = new Rect(dx, top + y, geo.ReflectionWidth, rows);
-                    ds.DrawImage(tinted, dst, src);
+                    ds.DrawImage(geo.TintedReflection, dst, src);
                     y += rows;
                     k++;
                 }
@@ -1445,7 +1472,6 @@ internal static class SkyRenderer
                 RoadEllip(top, (RoadHead + 5f) * u, depth * 0.85f, road.Halo, road.Strength * 1.7f * breath);
                 RoadEllip(top + depth * 0.62f, (RoadHead + RoadSpread * 0.75f) * u, depth * 0.62f, road.Column, road.Strength * 1.0f * breath);
 
-                using var round = new CanvasStrokeStyle { StartCap = CanvasCapStyle.Round, EndCap = CanvasCapStyle.Round };
                 for (int i = 0; i < geo.WaterGlints.Length; i++)
                 {
                     var g = geo.WaterGlints[i];
@@ -1459,8 +1485,8 @@ internal static class SkyRenderer
                     float len = g.Reach * u * (0.6f + 0.4f * lit);
                     float fleck = 0.9f + 0.6f * g.Depth;
                     if (lit > 0.45f)
-                        ds.DrawLine(x - len, g.Y, x + len, g.Y, ThemeService.ToColor(road.Halo, a * 0.22f), fleck * 2.8f, round);
-                    ds.DrawLine(x - len, g.Y, x + len, g.Y, ThemeService.ToColor(Argb.Lerp(road.Halo, road.Core, lit), a), fleck, round);
+                        ds.DrawLine(x - len, g.Y, x + len, g.Y, ThemeService.ToColor(road.Halo, a * 0.22f), fleck * 2.8f, RoundStroke);
+                    ds.DrawLine(x - len, g.Y, x + len, g.Y, ThemeService.ToColor(Argb.Lerp(road.Halo, road.Core, lit), a), fleck, RoundStroke);
                 }
             }
         }
@@ -1525,15 +1551,14 @@ internal static class SkyRenderer
         float k = e * e * strength;
         float u = geo.Unit;
         Glow(ds, rc, at, 7f * u, Rgba(255, 241, 201, 0.55f * k));
-        using var round = new CanvasStrokeStyle { StartCap = CanvasCapStyle.Round, EndCap = CanvasCapStyle.Round };
         var col = Rgba(255, 255, 255, 0.9f * k);
         float lx = 7.5f * u * e, ly = 5f * u * e;
-        ds.DrawLine(at.X - lx, at.Y, at.X + lx, at.Y, col, 0.7f, round);
-        ds.DrawLine(at.X, at.Y - ly, at.X, at.Y + ly, col, 0.7f, round);
+        ds.DrawLine(at.X - lx, at.Y, at.X + lx, at.Y, col, 0.7f, RoundStroke);
+        ds.DrawLine(at.X, at.Y - ly, at.X, at.Y + ly, col, 0.7f, RoundStroke);
         float d = 2.2f * u * e;
         var faint = Rgba(255, 255, 255, 0.45f * k);
-        ds.DrawLine(at.X - d, at.Y - d, at.X + d, at.Y + d, faint, 0.7f, round);
-        ds.DrawLine(at.X - d, at.Y + d, at.X + d, at.Y - d, faint, 0.7f, round);
+        ds.DrawLine(at.X - d, at.Y - d, at.X + d, at.Y + d, faint, 0.7f, RoundStroke);
+        ds.DrawLine(at.X - d, at.Y + d, at.X + d, at.Y - d, faint, 0.7f, RoundStroke);
     }
 
     private static int FlightCycleOf(float t) => (int)MathF.Floor((t - FirstFlight) / FlightCycle);
@@ -1554,49 +1579,62 @@ internal static class SkyRenderer
         float u = geo.Unit;
         int s = cycle * 31;
         bool eastward = SkyGeometry.Seeded(s + 1) > 0.5f;
-        float altitude = h * (0.19f + 0.15f * SkyGeometry.Seeded(s + 2));
-        float climb = h * 0.08f * (SkyGeometry.Seeded(s + 3) - 0.5f);
-        int count = Math.Min(6, 3 + (int)(SkyGeometry.Seeded(s + 4) * 2f + weight * 2f));
-        float span = w * 1.36f;
-        float leadX = eastward ? -0.18f * w + span * flight : 1.18f * w - span * flight;
-        float leadY = altitude + climb * flight - h * 0.025f * MathF.Sin(MathF.PI * flight);
+        float altitude = h * (0.18f + 0.16f * SkyGeometry.Seeded(s + 2));
+        float climb = h * 0.085f * (SkyGeometry.Seeded(s + 3) - 0.5f);
+        int count = Math.Min(6, 4 + (int)(SkyGeometry.Seeded(s + 4) * 1.5f + weight * 1.5f));
+        float span = w * 1.32f;
+        // Subtle cruise surge so the flock glides smoothly rather than moving like a rigid ticker.
+        float travel = flight + 0.012f * MathF.Sin(MathF.Tau * flight);
+        float leadX = eastward ? -0.16f * w + span * travel : 1.16f * w - span * travel;
+        float leadY = altitude + climb * flight - h * 0.032f * MathF.Sin(MathF.PI * flight);
         float behind = eastward ? -1f : 1f;
         var topSky = sky.Sky.Count > 0 ? sky.Sky[0] : Argb.Hex(0xFF0B1220);
-        var ink = ThemeService.ToColor(Argb.Lerp(topSky, Argb.Hex(0xFF05070D), 0.70f), 0.80f);
+        var baseInk = Argb.Lerp(topSky, Argb.Hex(0xFF05070D), 0.72f);
 
-        using var stroke = new CanvasStrokeStyle { StartCap = CanvasCapStyle.Round, EndCap = CanvasCapStyle.Round, LineJoin = CanvasLineJoin.Round };
         for (int i = 0; i < count; i++)
         {
             int row = (i + 1) / 2;
             float side = i % 2 == 0 ? 1f : -1f;
-            float x = leadX + behind * row * 13f * u + (SkyGeometry.Seeded(s + 10 + i) - 0.5f) * 7f * u;
-            float bob = animate ? MathF.Sin(t * 1.7f + i * 2.1f) * 1.6f * u : 0f;
-            float y = leadY + side * row * 6.5f * u + (SkyGeometry.Seeded(s + 20 + i) - 0.5f) * 6f * u + bob;
-            if (x < -12f * u || x > w + 12f * u) continue;
-            float size = (1.05f - 0.07f * row) * (0.88f + 0.24f * SkyGeometry.Seeded(s + 40 + i));
-            float beat;
+            float lag = row * 14f * u + (SkyGeometry.Seeded(s + 10 + i) - 0.5f) * 6.5f * u;
+            float x = leadX + behind * lag;
+            if (x < -14f * u || x > w + 14f * u) continue;
+
+            float size = (1.08f - 0.08f * row) * (0.90f + 0.22f * SkyGeometry.Seeded(s + 40 + i));
+            float beat, lift;
             if (animate)
             {
-                float pace = 2.1f + 0.5f * SkyGeometry.Seeded(s + 50 + i);
-                float ease = 0.5f + 0.5f * MathF.Sin(t * 0.8f + i * 1.3f);
-                float reach = 1f - 0.45f * ease;
-                beat = EasedWings * ease + reach * MathF.Sin(MathF.Tau * (t * pace + SkyGeometry.Seeded(s + 30 + i)));
+                // Alternate 2-3 brisk wingbeats with a brief outstretched glide for natural bird motion.
+                float pace = 3.5f + 0.7f * SkyGeometry.Seeded(s + 50 + i);
+                float phase = MathF.Tau * (t * pace + SkyGeometry.Seeded(s + 30 + i));
+                float glideWave = 0.5f + 0.5f * MathF.Sin(t * 1.25f + i * 1.7f);
+                float glide = glideWave * glideWave * (3f - 2f * glideWave);
+                float flapAmp = 1f - 0.72f * glide;
+                beat = EasedWings * glide + flapAmp * MathF.Sin(phase);
+                lift = -MathF.Cos(phase) * 0.75f * u * flapAmp + MathF.Sin(t * 1.8f + i * 2.1f) * 1.1f * u;
             }
             else
             {
-                beat = -0.4f + 1.2f * SkyGeometry.Seeded(s + 30 + i);
+                beat = -0.35f + 1.1f * SkyGeometry.Seeded(s + 30 + i);
+                lift = 0f;
             }
 
-            float wing = 4.6f * u * size;
-            float tipY = y - wing * (0.10f + 0.62f * beat);
-            float midY = y - wing * (0.42f + 0.22f * beat);
+            float y = leadY + side * row * 6.8f * u + (SkyGeometry.Seeded(s + 20 + i) - 0.5f) * 5.5f * u + lift;
+            float edgeFade = Math.Clamp(MathF.Min((x + 10f * u) / (28f * u), (w + 10f * u - x) / (28f * u)), 0f, 1f);
+            float depthAlpha = (0.86f - 0.08f * row) * edgeFade;
+            if (depthAlpha < 0.04f) continue;
+
+            float wing = 5.0f * u * size;
+            float swept = wing * (0.94f - 0.14f * MathF.Abs(beat));
+            float tipY = y - wing * (0.08f + 0.66f * beat);
+            float midY = y - wing * (0.40f + 0.24f * beat);
+
             using var pb = new CanvasPathBuilder(rc);
-            pb.BeginFigure(x - wing, tipY);
-            pb.AddQuadraticBezier(new(x - wing * 0.45f, midY), new(x, y));
-            pb.AddQuadraticBezier(new(x + wing * 0.45f, midY), new(x + wing, tipY));
+            pb.BeginFigure(x - swept, tipY);
+            pb.AddQuadraticBezier(new(x - swept * 0.44f, midY), new(x, y));
+            pb.AddQuadraticBezier(new(x + swept * 0.44f, midY), new(x + swept, tipY));
             pb.EndFigure(CanvasFigureLoop.Open);
             using var bird = CanvasGeometry.CreatePath(pb);
-            ds.DrawGeometry(bird, ink, 1.25f, stroke);
+            ds.DrawGeometry(bird, ThemeService.ToColor(baseInk, depthAlpha), 1.32f * Math.Clamp(size, 0.85f, 1.15f), RoundJoinStroke);
         }
     }
 
@@ -1696,20 +1734,36 @@ internal static class SkyRenderer
     private static void DrawMeteor(CanvasDrawingSession ds, ICanvasResourceCreator rc, float t, float p, float w, float h, float horizonY)
     {
         int s = (int)MathF.Floor((t - FirstMeteor) / MeteorCycle) * 13;
-        float angle = (16f + 22f * SkyGeometry.Seeded(s + 2)) * MathF.PI / 180f;
+        float angle = (18f + 22f * SkyGeometry.Seeded(s + 2)) * MathF.PI / 180f;
         var dir = new Vector2(MathF.Cos(angle) * (SkyGeometry.Seeded(s + 1) > 0.5f ? -1f : 1f), MathF.Sin(angle));
-        var start = new Vector2(w * (0.18f + 0.64f * SkyGeometry.Seeded(s + 3)), h * (0.05f + 0.20f * SkyGeometry.Seeded(s + 4)));
-        float travel = w * (0.24f + 0.10f * SkyGeometry.Seeded(s + 6));
-        float eased = 1f - (1f - p) * (1f - p);
+        var start = new Vector2(w * (0.16f + 0.68f * SkyGeometry.Seeded(s + 3)), h * (0.05f + 0.19f * SkyGeometry.Seeded(s + 4)));
+        float travel = w * (0.28f + 0.12f * SkyGeometry.Seeded(s + 6));
+        float inv = 1f - p;
+        float eased = 1f - inv * inv * inv;
         var head = start + dir * travel * eased;
-        if (head.Y > horizonY * 0.8f) return;
-        float glow = Math.Clamp(MathF.Sin(MathF.PI * p), 0f, 1f);
-        var end = head - dir * 64f * (0.35f + 0.65f * glow);
-        using var round = new CanvasStrokeStyle { StartCap = CanvasCapStyle.Round, EndCap = CanvasCapStyle.Round };
-        using (var wide = Tail(rc, end, head, Rgba(207, 219, 255, 0.22f * glow))) ds.DrawLine(end, head, wide, 3.4f, round);
-        using (var thin = Tail(rc, end, head, Rgba(255, 255, 255, 0.92f * glow))) ds.DrawLine(end, head, thin, 1.2f, round);
-        Glow(ds, rc, head, 5f, Rgba(255, 255, 255, 0.55f * glow));
-        ds.FillCircle(head, 1.1f, Rgba(255, 255, 255, 0.95f * glow));
+        if (head.Y > horizonY * 0.80f) return;
+
+        // Bright quick ignite and clean atmospheric fade-out.
+        float env = p < 0.22f ? p / 0.22f : (1f - p) / 0.78f;
+        float glow = Math.Clamp(MathF.Sin(env * MathF.PI * 0.5f), 0f, 1f);
+        float speedFactor = 0.40f + 0.60f * inv;
+        float tailLen = (78f + 24f * SkyGeometry.Seeded(s + 8)) * glow * speedFactor;
+        var end = head - dir * MathF.Max(14f, tailLen);
+
+        using (var aura = Tail(rc, end, head, Rgba(186, 212, 255, 0.28f * glow)))
+            ds.DrawLine(end, head, aura, 4.2f, RoundStroke);
+        using (var core = Tail(rc, end, head, Rgba(255, 255, 255, 0.96f * glow)))
+            ds.DrawLine(end, head, core, 1.35f, RoundStroke);
+
+        Glow(ds, rc, head, 6.5f * (0.7f + 0.3f * glow), Rgba(225, 238, 255, 0.62f * glow));
+        ds.FillCircle(head, 1.35f, Rgba(255, 255, 255, 0.98f * glow));
+        if (glow > 0.55f)
+        {
+            float spark = (glow - 0.55f) * 10f;
+            var sc = Rgba(255, 255, 255, 0.70f * glow);
+            ds.DrawLine(head.X - spark, head.Y, head.X + spark, head.Y, sc, 0.7f, RoundStroke);
+            ds.DrawLine(head.X, head.Y - spark, head.X, head.Y + spark, sc, 0.7f, RoundStroke);
+        }
     }
 
     private static CanvasLinearGradientBrush Tail(ICanvasResourceCreator rc, Vector2 from, Vector2 to, Color color) =>

@@ -150,7 +150,7 @@ public sealed partial class MainWindow : Window
         foreach (var item in _navButtons.Values)
         {
             item.Label.Visibility = _compact ? Visibility.Collapsed : Visibility.Visible;
-            if (item.Eq != null) item.Eq.Visibility = !_compact && App.Media.IsPlaying ? Visibility.Visible : Visibility.Collapsed;
+            if (item.Eq != null) item.Eq.Visibility = !_compact && App.Media.IsAnyPlaying ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
@@ -578,6 +578,8 @@ public sealed partial class MainWindow : Window
         SirajVectorIcon? activeIcon = null;
         var hoverColor = ThemeService.ToColor(App.Theme.Scheme.OnSurface, 0.055f);
         var pressedColor = ThemeService.ToColor(App.Theme.Scheme.OnSurface, 0.095f);
+        LocationPill.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(hoverColor);
+        LocationPill.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(pressedColor);
 
         foreach (var (tag, item) in _navButtons)
         {
@@ -622,8 +624,8 @@ public sealed partial class MainWindow : Window
             }
             else
             {
-                Kit.GlideTo(ActivePill, target, 160);
-                Kit.FadeTo(ActivePill, 1f, 70);
+                Kit.GlideTo(ActivePill, target, 190);
+                Kit.FadeTo(ActivePill, 1f, 80);
             }
             _pillVisible = true;
         }
@@ -642,7 +644,7 @@ public sealed partial class MainWindow : Window
     {
         if (_navButtons.TryGetValue("listen", out var item) && item.Eq != null)
         {
-            bool playing = App.Media.IsPlaying;
+            bool playing = App.Media.IsAnyPlaying;
             item.Eq.IsActive = playing;
             item.Eq.Visibility = playing && !_compact ? Visibility.Visible : Visibility.Collapsed;
         }

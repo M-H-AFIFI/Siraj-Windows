@@ -112,8 +112,8 @@ public sealed class LiveBackdropControl : UserControl
     private DispatcherQueueTimer CreateTimer()
     {
         var timer = DispatcherQueue.CreateTimer();
-        // 30 fps for the main backdrop, 15 fps for secondary preview cards so they don't compete.
-        timer.Interval = TimeSpan.FromMilliseconds(OverrideScene != null ? 66 : 33);
+        // ~50 fps for the main backdrop, 20 fps for secondary preview cards so motion stays fluid.
+        timer.Interval = TimeSpan.FromMilliseconds(OverrideScene != null ? 50 : 20);
         timer.Tick += (_, _) => _canvas?.Invalidate();
         return timer;
     }

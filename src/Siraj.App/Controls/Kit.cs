@@ -77,9 +77,9 @@ internal static class Kit
         ElementCompositionPreview.SetIsTranslationEnabled(element, true);
         var visual = ElementCompositionPreview.GetElementVisual(element);
         var c = visual.Compositor;
-        var ease = c.CreateCubicBezierEasingFunction(new Vector2(0.05f, 0.7f), new Vector2(0.1f, 1f));
+        var ease = c.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.3f, 1f));
         var delay = TimeSpan.FromMilliseconds(Math.Min(order, 2) * 14);
-        var dur = TimeSpan.FromMilliseconds(120);
+        var dur = TimeSpan.FromMilliseconds(160);
 
         var move = c.CreateVector3KeyFrameAnimation();
         move.InsertKeyFrame(0, new Vector3(0, 6, 0));
@@ -110,7 +110,7 @@ internal static class Kit
             return;
         }
         var c = visual.Compositor;
-        var ease = c.CreateCubicBezierEasingFunction(new Vector2(0.05f, 0.7f), new Vector2(0.1f, 1f));
+        var ease = c.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.3f, 1f));
         var anim = c.CreateVector3KeyFrameAnimation();
         anim.InsertKeyFrame(1f, target, ease);
         anim.Duration = TimeSpan.FromMilliseconds(ms);
@@ -181,7 +181,7 @@ internal static class Kit
         }
 
         var c = visual.Compositor;
-        var ease = c.CreateCubicBezierEasingFunction(new Vector2(0.05f, 0.7f), new Vector2(0.1f, 1f));
+        var ease = c.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.3f, 1f));
         var delay = TimeSpan.FromMilliseconds(delayMs);
 
         var move = c.CreateVector3KeyFrameAnimation();
@@ -413,11 +413,11 @@ internal static class Kit
     public static void Lift(UIElement card)
     {
         if (!Motion) return;
-        card.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(100) };
-        card.ScaleTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(65) };
+        card.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(120) };
+        card.ScaleTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(90) };
         if (card is FrameworkElement fe)
             fe.SizeChanged += (_, e) => card.CenterPoint = new Vector3((float)e.NewSize.Width / 2, (float)e.NewSize.Height / 2, 0);
-        card.PointerEntered += (_, _) => card.Translation = new Vector3(0, -2f, 0);
+        card.PointerEntered += (_, _) => card.Translation = new Vector3(0, -1.5f, 0);
         card.PointerExited += (_, _) =>
         {
             card.Translation = Vector3.Zero;
@@ -430,7 +430,7 @@ internal static class Kit
         };
         card.PointerCaptureLost += (_, _) => card.Scale = Vector3.One;
         // Subscribe with handledEventsToo because Button marks pointer press and release handled.
-        card.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => card.Scale = new Vector3(0.985f, 0.985f, 1)), true);
+        card.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => card.Scale = new Vector3(0.988f, 0.988f, 1)), true);
         card.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => card.Scale = Vector3.One), true);
     }
 

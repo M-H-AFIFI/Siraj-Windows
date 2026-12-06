@@ -108,29 +108,34 @@ internal sealed class ThemeService
         }
         else if (s.LiveBackground)
         {
-            float cardAlpha = dark ? 0.90f : 0.92f;
-            var cardFill = WithAlpha(black ? Argb.Hex(0xFF101216) : Scheme.Surface, cardAlpha);
-            var borderCol = WithAlpha(Scheme.OutlineVariant, dark ? 0.40f : 0.58f);
-            var elevFill = WithAlpha(black ? Argb.Hex(0xFF13151A) : Scheme.SurfaceContainerHigh, 0.95f);
-            var pillFill = WithAlpha(Scheme.SurfaceVariant, dark ? 0.65f : 0.78f);
+            float cardAlpha = dark ? 0.90f : 0.93f;
+            var cardFill = WithAlpha(black ? Argb.Hex(0xFF11141B) : Scheme.Surface, cardAlpha);
+            var borderTop = dark ? WithAlpha(Argb.Hex(0xFFFFFFFF), 0.13f) : WithAlpha(Argb.Hex(0xFF000000), 0.08f);
+            var borderMid = dark ? WithAlpha(Argb.Hex(0xFFFFFFFF), 0.06f) : WithAlpha(Argb.Hex(0xFF000000), 0.06f);
+            var borderBot = dark ? WithAlpha(Argb.Hex(0xFFFFFFFF), 0.04f) : WithAlpha(Argb.Hex(0xFF000000), 0.11f);
+            var elevFill = WithAlpha(black ? Argb.Hex(0xFF151923) : Scheme.SurfaceContainerHigh, 0.96f);
+            var pillFill = WithAlpha(black ? Argb.Hex(0xFF1B202C) : Scheme.SurfaceVariant, dark ? 0.72f : 0.82f);
             SirajGlassBrush.UpdateRole("Card", ToColor(cardFill), 0f, ToColor(cardFill));
             SirajGlassBrush.UpdateRole("Elevated", ToColor(elevFill), 0f, ToColor(elevFill));
             SirajGlassBrush.UpdateRole("Pill", ToColor(pillFill), 0f, ToColor(pillFill));
-            SetGradient5(r, "SirajGlassBorderBrush", borderCol, borderCol, borderCol, borderCol, borderCol);
-            Set(r, "SirajGlassCardHoverBrush", WithAlpha(Scheme.SurfaceContainerHigh, 0.96f));
-            Set(r, "SirajDividerBrush", WithAlpha(Scheme.OutlineVariant, 0.45f));
+            SetGradient5(r, "SirajGlassBorderBrush", borderTop, borderMid, borderMid, borderBot, borderBot);
+            Set(r, "SirajGlassCardHoverBrush", WithAlpha(black ? Argb.Hex(0xFF181D27) : Scheme.SurfaceContainerHigh, 0.97f));
+            Set(r, "SirajDividerBrush", dark ? WithAlpha(Argb.Hex(0xFFFFFFFF), 0.08f) : WithAlpha(Argb.Hex(0xFF000000), 0.07f));
         }
         else
         {
-            var cardFill = black ? Argb.Hex(0xFF0E1014) : Scheme.Surface;
-            var borderCol = WithAlpha(Scheme.OutlineVariant, dark ? 0.42f : 0.62f);
-            var elevFill = black ? Argb.Hex(0xFF111318) : Scheme.SurfaceContainerHigh;
+            var cardFill = black ? Argb.Hex(0xFF11141B) : Scheme.Surface;
+            var borderTop = dark ? WithAlpha(Argb.Hex(0xFFFFFFFF), 0.12f) : WithAlpha(Argb.Hex(0xFF000000), 0.075f);
+            var borderMid = dark ? WithAlpha(Argb.Hex(0xFFFFFFFF), 0.055f) : WithAlpha(Argb.Hex(0xFF000000), 0.06f);
+            var borderBot = dark ? WithAlpha(Argb.Hex(0xFFFFFFFF), 0.035f) : WithAlpha(Argb.Hex(0xFF000000), 0.105f);
+            var elevFill = black ? Argb.Hex(0xFF151923) : (dark ? Scheme.SurfaceContainerHigh : Argb.Hex(0xFFFFFFFF));
+            var pillFill = black ? Argb.Hex(0xFF1A1F2B) : Scheme.SurfaceVariant;
             SirajGlassBrush.UpdateRole("Card", ToColor(cardFill), 0f, ToColor(cardFill));
             SirajGlassBrush.UpdateRole("Elevated", ToColor(elevFill), 0f, ToColor(elevFill));
-            SirajGlassBrush.UpdateRole("Pill", ToColor(Scheme.SurfaceVariant), 0f, ToColor(Scheme.SurfaceVariant));
-            SetGradient5(r, "SirajGlassBorderBrush", borderCol, borderCol, borderCol, borderCol, borderCol);
-            Set(r, "SirajGlassCardHoverBrush", Scheme.SurfaceContainerHigh);
-            Set(r, "SirajDividerBrush", WithAlpha(Scheme.OutlineVariant, 0.55f));
+            SirajGlassBrush.UpdateRole("Pill", ToColor(pillFill), 0f, ToColor(pillFill));
+            SetGradient5(r, "SirajGlassBorderBrush", borderTop, borderMid, borderMid, borderBot, borderBot);
+            Set(r, "SirajGlassCardHoverBrush", black ? Argb.Hex(0xFF171C26) : Scheme.SurfaceContainerHigh);
+            Set(r, "SirajDividerBrush", dark ? WithAlpha(Argb.Hex(0xFFFFFFFF), 0.08f) : WithAlpha(Argb.Hex(0xFF000000), 0.075f));
         }
 
         var light = Palettes.Scheme(s.Palette, false, false).Primary;

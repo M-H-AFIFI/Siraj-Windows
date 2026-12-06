@@ -38,6 +38,9 @@ internal sealed class PaintedCloud : IDisposable
     public float HalfWidthPx { get; }
     public float HeightPx { get; }
 
+    internal CanvasRenderTarget? Composite;
+    internal ulong CompositeKey;
+
     public PaintedCloud(
         CanvasBitmap shape,
         CanvasBitmap litLeft,
@@ -78,6 +81,8 @@ internal sealed class PaintedCloud : IDisposable
 
     public void Dispose()
     {
+        Composite?.Dispose();
+        Composite = null;
         Shape.Dispose();
         LitLeft.Dispose();
         LitRight.Dispose();
@@ -277,37 +282,63 @@ internal static class SkyClouds
         var liningCol = ThemeService.ToColor(lining);
         var underCol = ThemeService.ToColor(Argb.Lerp(horizon, sky.OrbCore, 0.45f));
 
-        // Composite the full deck offscreen so cloud shadow/light layers never double-blend with the sky.
-        using (ds.CreateLayer(Math.Clamp(deckAlpha, 0f, 1f)))
+        float alpha = Math.Clamp(deckAlpha, 0f, 1f);
+        uint shadowK = ColorKey(shadowCol);
+        uint lightK = ColorKey(lightCol);
+        uint liningK = ColorKey(liningCol);
+        uint underK = ColorKey(underCol);
+        int lowSunB = (int)MathF.Round(lowSun * 24f);
+
+        for (int i = 0; i < clouds.Count; i++)
         {
-            for (int i = 0; i < clouds.Count; i++)
+            var cloud = clouds[i];
+            if (cloud.Layer != layer) continue;
+            float x = (((cloud.BaseX + drift) % CloudLoop) - (CloudLoop - 1f) * 0.5f) * w;
+            if (x + cloud.HalfWidthPx < 0f || x - cloud.HalfWidthPx > w) continue;
+
+            float baseY = cloud.YRatio * h;
+            float reach = MathF.Max(1f, w * 0.34f);
+            float side = Math.Clamp((orbX - x) / MathF.Max(1f, w * 0.42f), -1f, 1f);
+            float dx = orbX - x;
+            float dy = orbY - (baseY - cloud.HeightPx * 0.5f);
+            float near = Math.Clamp(1f - MathF.Sqrt(dx * dx + dy * dy) / reach, 0f, 1f);
+            float edge = Math.Clamp(0.35f * moonlit + 0.8f * near * near * (1f - 0.5f * moonlit), 0f, 1f);
+            float aside = Math.Clamp(MathF.Abs(side) * 2.5f, 0f, 1f);
+            float overhead = 1f - aside;
+
+            int sideB = (int)MathF.Round(side * 16f);
+            int edgeB = (int)MathF.Round(edge * 16f);
+            ulong key = ((ulong)(shadowK ^ (lightK * 31u) ^ (liningK * 131u) ^ (underK * 521u)) << 24)
+                | ((ulong)(uint)(sideB + 32) << 16)
+                | ((ulong)(uint)edgeB << 8)
+                | (uint)lowSunB;
+
+            if (cloud.Composite == null || cloud.CompositeKey != key || !ReferenceEquals(cloud.Composite.Device, ds.Device))
             {
-                var cloud = clouds[i];
-                if (cloud.Layer != layer) continue;
-                float x = (((cloud.BaseX + drift) % CloudLoop) - (CloudLoop - 1f) * 0.5f) * w;
-                if (x + cloud.HalfWidthPx < 0f || x - cloud.HalfWidthPx > w) continue;
-
-                float baseY = cloud.YRatio * h;
-                float reach = MathF.Max(1f, w * 0.34f);
-                float side = Math.Clamp((orbX - x) / MathF.Max(1f, w * 0.42f), -1f, 1f);
-                float near = Math.Clamp(1f - MathF.Sqrt((orbX - x) * (orbX - x) + (orbY - (baseY - cloud.HeightPx * 0.5f)) * (orbY - (baseY - cloud.HeightPx * 0.5f))) / reach, 0f, 1f);
-                float edge = Math.Clamp(0.35f * moonlit + 0.8f * near * near * (1f - 0.5f * moonlit), 0f, 1f);
-                float aside = Math.Clamp(MathF.Abs(side) * 2.5f, 0f, 1f);
-                float overhead = 1f - aside;
-
-                var pos = new Vector2(x + cloud.Left, baseY + cloud.Top);
-                DrawTinted(ds, cloud.Shape, pos, shadowCol, 1f);
-                if (overhead > 0.01f) DrawTinted(ds, cloud.LitAbove, pos, lightCol, overhead);
-                if (aside > 0.01f) DrawTinted(ds, side < 0f ? cloud.LitLeft : cloud.LitRight, pos, lightCol, aside);
-                if (lowSun > 0.01f) DrawTinted(ds, cloud.Under, pos, underCol, 0.5f * lowSun);
-                if (edge > 0.01f)
+                cloud.Composite?.Dispose();
+                cloud.Composite = new CanvasRenderTarget(ds.Device, cloud.Width, cloud.Height, 96f);
+                using (var cds = cloud.Composite.CreateDrawingSession())
                 {
-                    if (overhead > 0.01f) DrawTinted(ds, cloud.EdgeAbove, pos, liningCol, edge * overhead);
-                    if (aside > 0.01f) DrawTinted(ds, side < 0f ? cloud.EdgeLeft : cloud.EdgeRight, pos, liningCol, edge * aside);
+                    cds.Clear(Color.FromArgb(0, 0, 0, 0));
+                    DrawTinted(cds, cloud.Shape, Vector2.Zero, shadowCol, 1f);
+                    if (overhead > 0.01f) DrawTinted(cds, cloud.LitAbove, Vector2.Zero, lightCol, overhead);
+                    if (aside > 0.01f) DrawTinted(cds, side < 0f ? cloud.LitLeft : cloud.LitRight, Vector2.Zero, lightCol, aside);
+                    if (lowSun > 0.01f) DrawTinted(cds, cloud.Under, Vector2.Zero, underCol, 0.5f * lowSun);
+                    if (edge > 0.01f)
+                    {
+                        if (overhead > 0.01f) DrawTinted(cds, cloud.EdgeAbove, Vector2.Zero, liningCol, edge * overhead);
+                        if (aside > 0.01f) DrawTinted(cds, side < 0f ? cloud.EdgeLeft : cloud.EdgeRight, Vector2.Zero, liningCol, edge * aside);
+                    }
                 }
+                cloud.CompositeKey = key;
             }
+
+            var pos = new Vector2(x + cloud.Left, baseY + cloud.Top);
+            ds.DrawImage(cloud.Composite, new Rect(pos.X, pos.Y, cloud.Width, cloud.Height), cloud.Composite.Bounds, alpha, CanvasImageInterpolation.Linear);
         }
     }
+
+    private static uint ColorKey(Color c) => (uint)(c.R << 16 | c.G << 8 | c.B);
 
     private static void DrawTinted(CanvasDrawingSession ds, CanvasBitmap mask, Vector2 pos, Color color, float alpha)
     {

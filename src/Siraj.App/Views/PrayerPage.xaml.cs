@@ -18,7 +18,7 @@ namespace Siraj.App.Views;
 public sealed partial class PrayerPage : Page
 {
     private sealed record RowParts(
-        Border Row, Border Badge, ContentControl BadgeContent, TextBlock Name,
+        Border Row, Border Indicator, Border Badge, ContentControl BadgeContent, TextBlock Name,
         TextBlock Time, TextBlock Iqama, Button Bell, SirajVectorIcon BellIcon);
 
     private readonly Dictionary<PrayerType, RowParts> _rows = new();
@@ -125,6 +125,12 @@ public sealed partial class PrayerPage : Page
                 });
             }
 
+            var indicator = new Border
+            {
+                Width = 3, Height = 20, CornerRadius = new CornerRadius(1.5),
+                Background = Kit.B("SirajPrimaryBrush"), VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(-4, 0, 0, 0), Opacity = 0,
+            };
             var badgeContent = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
             var badge = new Border
             {
@@ -145,30 +151,45 @@ public sealed partial class PrayerPage : Page
             };
             bell.Click += OnBell;
 
-            var grid = new Grid { ColumnSpacing = 12, Padding = new Thickness(10, 8, 8, 8) };
+            var grid = new Grid { ColumnSpacing = 11, Padding = new Thickness(10, 9, 8, 9) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.Children.Add(indicator);
+            Grid.SetColumn(badge, 1);
             grid.Children.Add(badge);
-            Grid.SetColumn(name, 1);
+            Grid.SetColumn(name, 2);
             grid.Children.Add(name);
-            Grid.SetColumn(iqama, 2);
+            Grid.SetColumn(iqama, 3);
             grid.Children.Add(iqama);
-            Grid.SetColumn(time, 3);
+            Grid.SetColumn(time, 4);
             grid.Children.Add(time);
-            Grid.SetColumn(bell, 4);
+            Grid.SetColumn(bell, 5);
             grid.Children.Add(bell);
 
             var row = new Border
             {
-                CornerRadius = new CornerRadius(12),
-                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(13),
+                BorderThickness = new Thickness(1),
+                BorderBrush = new SolidColorBrush(Colors.Transparent),
                 Child = grid,
             };
+            var rowType = type;
+            row.PointerEntered += (_, _) =>
+            {
+                if (App.Clock.Focus?.Type != rowType)
+                    row.Background = new SolidColorBrush(ThemeService.ToColor(App.Theme.Scheme.OnSurface, 0.04f));
+            };
+            row.PointerExited += (_, _) =>
+            {
+                if (App.Clock.Focus?.Type != rowType)
+                    row.Background = new SolidColorBrush(Colors.Transparent);
+            };
             Rows.Children.Add(row);
-            _rows[type] = new RowParts(row, badge, badgeContent, name, time, iqama, bell, bellIcon);
+            _rows[type] = new RowParts(row, indicator, badge, badgeContent, name, time, iqama, bell, bellIcon);
         }
     }
 
@@ -401,6 +422,8 @@ public sealed partial class PrayerPage : Page
             _rowMarkState[type] = markKey;
 
             r.Row.Background = isFocus ? Kit.B("SirajPrimarySoftBrush") : new SolidColorBrush(Colors.Transparent);
+            r.Row.BorderBrush = isFocus ? Kit.B("SirajPrimaryBorderBrush") : new SolidColorBrush(Colors.Transparent);
+            r.Indicator.Opacity = isFocus ? 1.0 : 0.0;
             r.Badge.Background = isFocus ? Kit.B("SirajPrimaryBrush") : Kit.B("SirajGlassPillBrush");
             r.BadgeContent.Content = past
                 ? Kit.Icon("check", 15, Kit.B("SirajPrimaryBrush"))

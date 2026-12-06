@@ -169,6 +169,7 @@ internal sealed class EqualizerBars : UserControl
 {
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
     private readonly Border[] _bars = new Border[3];
+    private readonly ScaleTransform[] _scales = new ScaleTransform[3];
     private DispatcherQueueTimer? _timer;
     private XamlRoot? _xamlRoot;
     private bool _active;
@@ -192,7 +193,14 @@ internal sealed class EqualizerBars : UserControl
         var fg = brush ?? Kit.B("SirajPrimaryBrush");
         for (int i = 0; i < 3; i++)
         {
-            _bars[i] = new Border { Width = 3, Height = height * 0.45, CornerRadius = new CornerRadius(1.5), Background = fg, VerticalAlignment = VerticalAlignment.Bottom };
+            _scales[i] = new ScaleTransform { ScaleY = i == 1 ? 0.80 : (i == 0 ? 0.45 : 0.55) };
+            _bars[i] = new Border
+            {
+                Width = 3, Height = height, CornerRadius = new CornerRadius(1.5), Background = fg,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                RenderTransformOrigin = new Windows.Foundation.Point(0.5, 1.0),
+                RenderTransform = _scales[i],
+            };
             row.Children.Add(_bars[i]);
         }
         Content = row;
@@ -213,7 +221,7 @@ internal sealed class EqualizerBars : UserControl
         if (_timer == null)
         {
             _timer = DispatcherQueue.CreateTimer();
-            _timer.Interval = TimeSpan.FromMilliseconds(55);
+            _timer.Interval = TimeSpan.FromMilliseconds(24);
             _timer.Tick += (_, _) => Step();
         }
         UpdateState();
@@ -250,28 +258,33 @@ internal sealed class EqualizerBars : UserControl
         else
         {
             _timer.Stop();
-            double h = Height;
-            _bars[0].Height = h * 0.45;
-            _bars[1].Height = h * 0.80;
-            _bars[2].Height = h * 0.55;
+            _scales[0].ScaleY = 0.45;
+            _scales[1].ScaleY = 0.80;
+            _scales[2].ScaleY = 0.55;
         }
     }
 
     private void Step()
     {
         double t = Clock.Elapsed.TotalSeconds;
-        double h = Height;
-        _bars[0].Height = h * (0.28 + 0.68 * (0.5 + 0.5 * Math.Sin(t * 7.2)));
-        _bars[1].Height = h * (0.28 + 0.72 * (0.5 + 0.5 * Math.Sin(t * 8.6 + 1.8)));
-        _bars[2].Height = h * (0.28 + 0.66 * (0.5 + 0.5 * Math.Sin(t * 6.4 + 3.4)));
+        _scales[0].ScaleY = 0.28 + 0.68 * (0.5 + 0.5 * Math.Sin(t * 7.2));
+        _scales[1].ScaleY = 0.28 + 0.72 * (0.5 + 0.5 * Math.Sin(t * 8.6 + 1.8));
+        _scales[2].ScaleY = 0.28 + 0.66 * (0.5 + 0.5 * Math.Sin(t * 6.4 + 3.4));
     }
 }
 
 internal sealed class WavyProgressBar : UserControl
 {
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
+    private static readonly CanvasStrokeStyle WaveStroke = new()
+    {
+        StartCap = CanvasCapStyle.Round,
+        EndCap = CanvasCapStyle.Round,
+        LineJoin = CanvasLineJoin.Round,
+    };
     private CanvasControl? _canvas = new() { Height = 28 };
-    private DispatcherQueueTimer? _timer;
+    private bool _rendering;
+    private double _lastFrameSec = -1;
     private XamlRoot? _xamlRoot;
     private bool _dragging;
     private double _fraction;
@@ -322,8 +335,7 @@ internal sealed class WavyProgressBar : UserControl
     public void ReleaseSwapChain()
     {
         Unsubscribe();
-        _timer?.Stop();
-        _timer = null;
+        SetRendering(false);
         if (_canvas != null)
         {
             _canvas.Draw -= OnDraw;
@@ -348,20 +360,36 @@ internal sealed class WavyProgressBar : UserControl
             if (_xamlRoot != null) _xamlRoot.Changed += OnXamlRootChanged;
             _subscribed = true;
         }
-        if (_timer == null)
-        {
-            _timer = DispatcherQueue.CreateTimer();
-            _timer.Interval = TimeSpan.FromMilliseconds(38);
-            _timer.Tick += (_, _) => _canvas?.Invalidate();
-        }
         UpdateTimer();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         Unsubscribe();
-        _timer?.Stop();
-        _timer = null;
+        SetRendering(false);
+    }
+
+    private void SetRendering(bool on)
+    {
+        if (_rendering == on) return;
+        _rendering = on;
+        if (on)
+        {
+            _lastFrameSec = -1;
+            CompositionTarget.Rendering += OnCompositionRendering;
+        }
+        else
+        {
+            CompositionTarget.Rendering -= OnCompositionRendering;
+        }
+    }
+
+    private void OnCompositionRendering(object? sender, object args)
+    {
+        double now = Clock.Elapsed.TotalSeconds;
+        if (_lastFrameSec >= 0 && now - _lastFrameSec < 0.0145) return;
+        _lastFrameSec = now;
+        _canvas?.Invalidate();
     }
 
     private void Unsubscribe()
@@ -380,16 +408,13 @@ internal sealed class WavyProgressBar : UserControl
 
     private void UpdateTimer()
     {
-        if (_timer == null || _canvas == null) return;
+        if (_canvas == null)
+        {
+            SetRendering(false);
+            return;
+        }
         bool hostVisible = XamlRoot?.IsHostVisible ?? false;
-        if (_playing && IsLoaded && Visibility == Visibility.Visible && hostVisible && Views.MainWindow.IsActive && Kit.Motion)
-        {
-            if (!_timer.IsRunning) _timer.Start();
-        }
-        else
-        {
-            _timer.Stop();
-        }
+        SetRendering(_playing && IsLoaded && Visibility == Visibility.Visible && hostVisible && Views.MainWindow.IsActive && Kit.Motion);
     }
 
     private void UpdateFromPointer(PointerRoutedEventArgs e)
@@ -430,10 +455,9 @@ internal sealed class WavyProgressBar : UserControl
 
         var primary = ThemeService.ToColor(App.Theme.Scheme.Primary);
         var track = ThemeService.ToColor(App.Theme.Scheme.OnSurfaceVariant, 0.24f);
-        using var style = new CanvasStrokeStyle { StartCap = CanvasCapStyle.Round, EndCap = CanvasCapStyle.Round, LineJoin = CanvasLineJoin.Round };
 
         if (splitX < w - pad)
-            ds.DrawLine(splitX + 6f, cy, w - pad, cy, track, 3.2f, style);
+            ds.DrawLine(splitX + 6f, cy, w - pad, cy, track, 3.2f, WaveStroke);
 
         if (splitX > pad + 2f)
         {
@@ -449,7 +473,7 @@ internal sealed class WavyProgressBar : UserControl
             }
             pb.EndFigure(CanvasFigureLoop.Open);
             using var geo = CanvasGeometry.CreatePath(pb);
-            ds.DrawGeometry(geo, primary, 3.6f, style);
+            ds.DrawGeometry(geo, primary, 3.6f, WaveStroke);
         }
 
         ds.FillCircle(splitX, cy, _dragging ? 7.5f : 6f, primary);

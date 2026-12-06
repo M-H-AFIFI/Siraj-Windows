@@ -48,7 +48,8 @@ public sealed partial class SkyCard : UserControl
 
     private IDisposable? _seconds;
     private readonly double _born = Clock.Elapsed.TotalSeconds;
-    private DispatcherQueueTimer? _frames;
+    private bool _rendering;
+    private double _lastFrameSec = -1;
     private XamlRoot? _xamlRoot;
     private readonly SkyGeometry _geo = new();
     private MoonPhase? _moon;
@@ -119,8 +120,7 @@ public sealed partial class SkyCard : UserControl
         if (tearDownCanvas)
         {
             Unsubscribe();
-            _frames?.Stop();
-            _frames = null;
+            SetRendering(false);
         }
         _back?.Dispose();
         _back = null;
@@ -177,13 +177,6 @@ public sealed partial class SkyCard : UserControl
             _subscribed = true;
         }
 
-        if (_frames == null)
-        {
-            _frames = DispatcherQueue.CreateTimer();
-            _frames.Interval = TimeSpan.FromMilliseconds(66);
-            _frames.Tick += OnFrameTick;
-        }
-
         SyncActivity(tickOnResume: false);
         _shownPrayer = _shownPhase = null;
         _lastDaytimeBrush = null;
@@ -196,10 +189,34 @@ public sealed partial class SkyCard : UserControl
         }
     }
 
-    private void OnFrameTick(DispatcherQueueTimer sender, object args)
+    private void SetRendering(bool on)
     {
-        if (_canvasRemoved) return;
-        double t = Clock.Elapsed.TotalSeconds - _born;
+        if (_rendering == on) return;
+        _rendering = on;
+        if (on)
+        {
+            _lastFrameSec = -1;
+            CompositionTarget.Rendering += OnCompositionRendering;
+        }
+        else
+        {
+            CompositionTarget.Rendering -= OnCompositionRendering;
+        }
+    }
+
+    private void OnCompositionRendering(object? sender, object args)
+    {
+        if (_canvasRemoved)
+        {
+            SetRendering(false);
+            return;
+        }
+        double now = Clock.Elapsed.TotalSeconds;
+        // Cap cleanly around 60 fps on 120/144 Hz panels while staying vsync-locked on 60 Hz panels.
+        if (_lastFrameSec >= 0 && now - _lastFrameSec < 0.0145) return;
+        _lastFrameSec = now;
+
+        double t = now - _born;
         PhaseIconRotation.Angle = _isSunIcon ? (t * 6.0) % 360.0 : 9.0 * Math.Sin(t * BadgeRockRadPerSec);
         if (_pulsingPill)
         {
@@ -242,8 +259,7 @@ public sealed partial class SkyCard : UserControl
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         Unsubscribe();
-        _frames?.Stop();
-        _frames = null;
+        SetRendering(false);
         // Keep the Win2D Canvas and cached render targets intact so revisiting cached PrayerPage renders immediately.
     }
 
@@ -287,15 +303,14 @@ public sealed partial class SkyCard : UserControl
             _seconds = null;
         }
 
-        if (_frames == null) return;
         if (active && MotionWanted)
         {
-            if (!_frames.IsRunning) _frames.Start();
+            SetRendering(true);
         }
         else
         {
-            bool wasRunning = _frames.IsRunning;
-            _frames.Stop();
+            bool wasRunning = _rendering;
+            SetRendering(false);
             if (wasRunning && visible)
                 Canvas.Invalidate();
         }
@@ -478,7 +493,7 @@ public sealed partial class SkyCard : UserControl
         CountdownPill.BorderThickness = new Thickness(borderWidth);
         if (_pulsingPill)
         {
-            if (_frames == null || !_frames.IsRunning)
+            if (!_rendering)
             {
                 _pillPulseBorderBrush.Color = Color.FromArgb(217, pillAccent.R, pillAccent.G, pillAccent.B);
                 if (!ReferenceEquals(CountdownPill.BorderBrush, _pillPulseBorderBrush))
@@ -563,7 +578,7 @@ public sealed partial class SkyCard : UserControl
         if (_shownPhase != null && PhaseText.Text != _shownPhase) Kit.Rise(PhaseChip, 0, 5, 200);
         _shownPhase = PhaseText.Text;
 
-        if (_frames == null || !_frames.IsRunning) Canvas.Invalidate();
+        if (!_rendering) Canvas.Invalidate();
     }
 
     private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
@@ -602,7 +617,7 @@ public sealed partial class SkyCard : UserControl
         _geo.Update(sender, w, h);
 
         bool hasDay = clock.Day != null;
-        bool motion = _frames?.IsRunning ?? false;
+        bool motion = _rendering;
         var still = new SkyFrame(moment, arc, _moon, 0, false);
         var size = new Size(w, h);
 
