@@ -55,6 +55,16 @@ public sealed partial class PrayerPage : Page
             _subscribed = true;
         }
         Refresh();
+        if (App.Quran.Status == QuranService.State.Ready && App.Quran.LoadedDatabase == null)
+        {
+            _ = Task.Run(() => { _ = App.Quran.Database.Surahs(); })
+                .ContinueWith(_ => DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!IsLoaded) return;
+                    _lastDynamicKey = "";
+                    Refresh();
+                }), TaskScheduler.Default);
+        }
         if (!_entered)
         {
             _entered = true;
@@ -209,7 +219,7 @@ public sealed partial class PrayerPage : Page
         var place = clock.Place;
         var today = place?.Today(clock.Now) ?? DateOnly.FromDateTime(DateTime.Now);
         TimesTitle.Text = loc["today"];
-        DateText.Text = HijriText.Gregorian(today, loc.Language, eastern, loc.Language == "en" ? "EEE, MMM d" : "d MMMM yyyy");
+        DateText.Text = HijriText.Gregorian(today, loc.Language, eastern, loc.Language == "en" ? "ddd, MMM d" : "d MMMM yyyy");
         MethodText.Text = CalculationMethods.ById(settings.CalculationMethod)?.Name(loc.Language) ?? "";
 
         foreach (var (type, r) in _rows)
